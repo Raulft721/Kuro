@@ -1,0 +1,38 @@
+/* Paleta de la interfaz, en un solo sitio. Los colores de la terminal van aparte, en el tema de
+   `config.json` (por defecto, los mismos: `Theme` en src-tauri/src/config/mod.rs). */
+:root {
+  --bg: #0e1820; /* fondo de la terminal, de la pestaña activa y de la franja */
+  --bar: #252b30; /* barra de pestañas */
+  --panel: #17232d; /* menús, diálogos y cajitas */
+  --raised: #20303c; /* botones y filas elegidas */
+  --border: #323f49;
+  --fg: #e6edf3;
+  --fg-soft: #abb6c2;
+  --muted: #93a0ac;
+  --dim: #6b7884;
+  --accent: #34dbb0;
+  --red: #f0657d;
+  --amber: #f2b84b;
+  --blue: #62b0e8;
+  /* Barras de desplazamiento y controles del navegador en oscuro. */
+  color-scheme: dark;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a464f transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+#app {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}

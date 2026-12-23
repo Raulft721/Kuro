@@ -1,0 +1,193 @@
+/* Terminales: cada una ocupa todo el espacio; las ocultas no se dibujan. */
+#terminals {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  margin: 6px 0 0 8px;
+}
+.term {
+  position: absolute;
+  inset: 0;
+  overflow: hidden; /* mientras se arrastra el borde, la terminal aún tiene el tamaño de antes */
+}
+.term.hidden {
+  display: none;
+}
+
+/* Barra de búsqueda (Ctrl+F) */
+.searchbar {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: 12px "Segoe UI", sans-serif;
+  color: var(--fg);
+}
+.searchbar.hidden {
+  display: none;
+}
+.searchbar input {
+  width: 180px;
+  padding: 3px 6px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  font: inherit;
+}
+.searchbar input:focus {
+  border-color: var(--accent);
+}
+.searchbar .status {
+  min-width: 0;
+  color: #ff8a94;
+  white-space: nowrap;
+}
+.searchbar button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.searchbar button:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* Bloques: decoraciones de xterm sobre cada comando y su salida */
+.term {
+  --kuro-bg: var(--bg);
+}
+.kuro-block,
+.kuro-block * {
+  pointer-events: none;
+}
+.kuro-block {
+  box-sizing: border-box;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+.kuro-block.kuro-ok {
+  border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.kuro-block.kuro-error {
+  border-left: 3px solid var(--red);
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+}
+.kuro-mask {
+  box-sizing: border-box;
+  background: var(--kuro-bg);
+  border-left: 3px solid var(--red);
+  /* Por encima de la tinta roja del bloque: lo tapado no debe verse. */
+  z-index: 8 !important;
+}
+.kuro-mask-bar {
+  height: 1.4em;
+  max-height: 100%;
+  padding-left: 8px;
+  font: 12px "Segoe UI", sans-serif;
+  line-height: 1.4em;
+  color: #ff9e9e;
+  cursor: pointer;
+  user-select: none;
+}
+.kuro-mask-bar:hover {
+  color: #ffc4c4;
+  text-decoration: underline;
+}
+/* "¿Quisiste decir…?", debajo de la primera línea del error. */
+.kuro-mask.one-row {
+  display: flex;
+  gap: 8px;
+}
+.kuro-fix {
+  padding-left: 8px;
+  line-height: 1.4em;
+}
+.kuro-fix button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 12px "Segoe UI", sans-serif;
+  color: var(--accent);
+  cursor: pointer;
+}
+.kuro-fix button:hover {
+  text-decoration: underline;
+}
+/* Destello del bloque al que se salta desde un enlace `archivo:línea`. */
+.fv-target {
+  animation: fv-flash 1.6s ease-out;
+}
+@keyframes fv-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+}
+.term.alt .xterm-decoration-container,
+.term.alt .kuro-toolbar {
+  display: none;
+}
+.kuro-toolbar {
+  position: absolute;
+  right: 18px;
+  z-index: 12;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 1px 6px #000a;
+}
+.kuro-toolbar[hidden] {
+  display: none;
+}
+.kuro-toolbar button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-soft);
+  font: 11px "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.kuro-toolbar button:hover {
+  background: #2b3a46;
+  color: #fff;
+}
+.kuro-toolbar button[hidden] {
+  display: none;
+}
+
+/* Sugerencia en gris: encima del cursor, sin recibir el ratón. */
+.kuro-suggest {
+  display: flex;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.kuro-suggest span {
+  flex: none;
+}
+
+/* Parpadeo del cursor por reloj (cursorBlink.ts), sin la animación de xterm: una animación
+   CSS tiene a WebView2 trabajando en cada fotograma. */
+.term .xterm-cursor.xterm-cursor-blink {
+  animation: none !important;
+}
+.term.cursor-off .xterm-focus .xterm-cursor.xterm-cursor-blink {
+  color: inherit !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-bottom-color: transparent !important;
+}

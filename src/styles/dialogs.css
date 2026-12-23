@@ -1,0 +1,74 @@
+/* Aviso de confirmación */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0007;
+}
+.dialog {
+  max-width: 360px;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  font: 13px "Segoe UI", sans-serif;
+}
+.dialog p {
+  margin: 0 0 14px;
+  line-height: 1.4;
+}
+.dialog .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dialog button {
+  font: inherit;
+  padding: 5px 12px;
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.dialog button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.dialog .ok {
+  background: #b3343f;
+  border-color: #b3343f;
+  color: #fff;
+}
+
+.dialog ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+.dialog .note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.dialog .ok.accept {
+  background: #1b8f72;
+  border-color: #1b8f72;
+}
+
+/* Avisos breves */
+.toast {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 40;
+  max-width: 380px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+  color: var(--fg);
+  font: 13px "Segoe UI", sans-serif;
+}

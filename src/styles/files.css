@@ -1,0 +1,263 @@
+/* Pestañas de archivo (`ver`) */
+.fileview {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  color: var(--fv-fg, var(--fg));
+  background: var(--fv-bg, var(--bg));
+  outline: none;
+}
+.fileview.hidden {
+  display: none;
+}
+.fv-rendered,
+.fv-raw {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.fv-rendered {
+  overflow: auto;
+  padding: 14px 28px 40px 18px;
+  outline: none;
+}
+.fileview.is-raw .fv-rendered {
+  display: none;
+}
+.fv-raw {
+  position: relative;
+  display: none;
+  font-family: var(--fv-font, Consolas, monospace);
+  font-size: var(--fv-size, 14px);
+  line-height: 1.35;
+}
+.fileview.is-raw .fv-raw {
+  display: flex;
+}
+.fv-gutter {
+  flex: none;
+  margin: 0;
+  /* Lo de abajo deja sitio a la barra horizontal del editor, para bajar los dos a la vez. */
+  padding: 0 10px 40px 6px;
+  overflow: hidden;
+  text-align: right;
+  color: var(--dim);
+  font: inherit;
+  user-select: none;
+}
+.fv-area {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  white-space: pre;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  tab-size: 4;
+}
+.is-wrap .fv-area,
+.fv-mirror {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.is-wrap .markdown pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Copia escondida del editor para medir cuántas filas ocupa cada línea. */
+.fv-mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  tab-size: 4;
+}
+.is-wrap .fv-find {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* Marca de la búsqueda en RAW: el texto de la línea, transparente, encima del editor. */
+.fv-find {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  white-space: pre;
+  color: transparent;
+  pointer-events: none;
+  tab-size: 4;
+}
+.fv-find > div {
+  padding-left: 6px;
+}
+.fv-find mark {
+  color: transparent;
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+::highlight(kuro-find) {
+  background: var(--dim);
+}
+::highlight(kuro-find-now) {
+  color: var(--bg);
+  background: var(--accent);
+}
+.fv-area::selection {
+  background: var(--fv-selection, #2c4a56);
+}
+.fv-toggle {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 2;
+  padding: 2px 9px;
+  font: 12px system-ui, sans-serif;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.fv-toggle:hover {
+  opacity: 1;
+  color: var(--fg);
+}
+.tab.dirty .title::after {
+  content: " ●";
+  color: var(--accent);
+}
+
+/* Barritas de cambios (como VS Code) */
+.fv-gutter {
+  position: relative;
+}
+.fv-bar {
+  position: absolute;
+  left: 0;
+  width: 3px;
+  pointer-events: none;
+}
+.fv-bar.bar-added {
+  background: #2ea043;
+}
+.fv-bar.bar-changed {
+  background: #3b82f6;
+}
+.fv-bar.bar-del {
+  height: 0;
+  width: 0;
+  margin-top: -4px;
+  border-left: 5px solid #f85149;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+.fv-rendered .chg-added,
+.fv-rendered .chg-changed,
+.fv-rendered .chg-del,
+.fv-rendered .chg-del-end {
+  position: relative;
+}
+.fv-rendered .chg-added::before,
+.fv-rendered .chg-changed::before {
+  content: "";
+  position: absolute;
+  left: calc(-11px - var(--chg-in, 0px));
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 1px;
+}
+.fv-rendered .chg-added::before {
+  background: #2ea043;
+}
+.fv-rendered .chg-changed::before {
+  background: #3b82f6;
+}
+.fv-rendered .chg-del::after,
+.fv-rendered .chg-del-end::after {
+  content: "";
+  position: absolute;
+  left: calc(-13px - var(--chg-in, 0px));
+  border-left: 5px solid #f85149;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+.fv-rendered .chg-del::after {
+  top: -4px;
+}
+.fv-rendered .chg-del-end::after {
+  bottom: -4px;
+}
+
+/* Avisos de la pestaña (archivo borrado o cambiado fuera) */
+.fv-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font: 13px system-ui, sans-serif;
+  color: #f0d9a0;
+  background: #2a2417;
+  border: 1px solid #5a4a22;
+  border-radius: 6px;
+}
+.fv-banner.hidden,
+.fv-banner .hidden {
+  display: none;
+}
+.fv-banner button {
+  padding: 2px 9px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.fv-banner button:hover {
+  background: var(--raised);
+}
+
+/* Imágenes y PDF */
+.fv-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+}
+.fv-stage.dragging {
+  cursor: grabbing;
+}
+.fv-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+  /* un fondo de cuadros deja ver la transparencia */
+  background: repeating-conic-gradient(#1a2731 0% 25%, #14202a 0% 50%) 0 0 / 16px 16px;
+}
+.fv-pdf {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.fv-media .fv-stage:has(.fv-pdf) {
+  cursor: default;
+}

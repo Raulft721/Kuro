@@ -1,0 +1,246 @@
+/* Barra de pestañas */
+#tabbar {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  height: 36px;
+  padding: 6px 0 0 6px;
+  box-sizing: border-box;
+  background: var(--bar);
+  font: 12px "Segoe UI", sans-serif;
+  color: #c3ccd4;
+  user-select: none;
+}
+.tabs {
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  height: 100%;
+}
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Lo que ocupe su nombre: solo se recorta si no caben todas o si es muy largo. */
+  flex: 0 1 auto;
+  max-width: 220px;
+  min-width: 56px;
+  height: 100%;
+  padding: 0 6px 0 10px;
+  box-sizing: border-box;
+  border-radius: 8px 8px 0 0;
+  cursor: default;
+  overflow: hidden;
+}
+.tab:hover {
+  background: #30373c;
+}
+.tab.active {
+  background: var(--bg);
+  color: var(--fg);
+}
+.tab.dragging {
+  z-index: 2;
+  background: var(--raised);
+  box-shadow: 0 2px 8px #0008;
+}
+.tab .num {
+  flex: none;
+  min-width: 14px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tab.active .num {
+  color: var(--accent);
+}
+.tab.colored {
+  box-shadow: inset 0 2px var(--tab-color);
+}
+.tab.colored .num,
+.tab.colored.active .num {
+  color: var(--tab-color);
+}
+.tab-edit {
+  position: fixed;
+  z-index: 26;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px #000a;
+  font: 13px "Segoe UI", sans-serif;
+}
+.tab-edit input {
+  display: block;
+  width: 200px;
+  box-sizing: border-box;
+  padding: 4px 7px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  font: inherit;
+}
+.tab-edit input:focus {
+  border-color: var(--accent);
+}
+.tab-edit .colors {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.tab-edit button {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.tab-edit button.none {
+  background: linear-gradient(135deg, var(--border) 44%, #ff5f6d 45% 55%, var(--border) 56%);
+}
+.tab-edit button.on {
+  border-color: #fff;
+}
+.tab .title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tabbar button {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+/* Con `:where` no pesa: si llevara el id, taparía los `:hover` de cada botón. */
+:where(#tabbar) button {
+  color: inherit;
+  background: none;
+  border-radius: 4px;
+}
+.tab .close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  line-height: 16px;
+  font-size: 15px;
+  padding: 0;
+}
+.tab .close:hover {
+  background: #ffffff22;
+}
+.tab-new,
+.tab-menu {
+  flex: none;
+  height: 24px;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+.tab-new {
+  width: 26px;
+  margin-left: 4px;
+}
+.tab-menu {
+  width: 16px;
+  font-size: 10px;
+}
+.tab-new:hover,
+.tab-menu:hover {
+  background: #ffffff1a;
+}
+
+/* Botones de ventana a la derecha (la barra hace de barra de título) */
+.win-controls {
+  display: flex;
+  height: 100%;
+  margin: -6px 0 0 auto;
+  flex: none;
+}
+.win-controls button {
+  width: 46px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+}
+.win-controls button {
+  transition: background 0.08s;
+}
+.win-controls button:hover {
+  background: #3b444b;
+  color: #fff;
+}
+.win-controls button:active {
+  background: #4a545c;
+}
+.win-controls .win-close:hover {
+  background: #e5484d;
+  color: #fff;
+}
+.win-controls .win-close:active {
+  background: #b83237;
+}
+
+.shell-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px #000a;
+  font: 13px "Segoe UI", sans-serif;
+}
+.shell-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.shell-menu button:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* Estado de Claude en la pestaña: trabajando (giro), esperando (ámbar), terminado (verde). */
+.tab .claude {
+  display: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.tab[data-claude="working"] .claude,
+.tab[data-claude="waiting"] .claude,
+.tab[data-claude="done"] .claude {
+  display: block;
+}
+.tab[data-claude="working"] .claude {
+  border: 2px solid color-mix(in srgb, var(--accent) 33%, transparent);
+  border-top-color: var(--accent);
+  animation: claude-spin 0.9s linear infinite;
+}
+.tab[data-claude="waiting"] .claude {
+  background: var(--amber);
+}
+.tab[data-claude="done"] .claude {
+  background: var(--accent);
+}
+@keyframes claude-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

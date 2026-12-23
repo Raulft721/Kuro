@@ -1,0 +1,135 @@
+/* Cuadrícula: cada pestaña (terminal o archivo) en su celda, con una cabecera encima. */
+#terminals.grid {
+  margin: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+#terminals.grid > .term,
+#terminals.grid > .fileview {
+  inset: auto;
+  left: calc(var(--cell-left) + 6px);
+  top: calc(var(--cell-top) + 24px);
+  width: calc(var(--cell-width) - 8px);
+  height: calc(var(--cell-height) - 26px);
+}
+.grid-head {
+  position: absolute;
+  left: var(--cell-left);
+  top: var(--cell-top);
+  width: var(--cell-width);
+  height: var(--cell-height);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  font: 12px "Segoe UI", sans-serif;
+  color: var(--muted);
+  /* Cubre la celda entera para enmarcarla: solo la tira de arriba recibe el ratón. */
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  user-select: none;
+  z-index: 15;
+}
+.grid-head.active {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+.grid-head span {
+  height: 21px;
+  line-height: 21px;
+  pointer-events: auto;
+}
+.grid-head .num {
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--tab-color, var(--accent));
+}
+.grid-head .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.grid-head .claude {
+  display: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: 6px 8px 0 0;
+  border-radius: 50%;
+}
+.grid-head .remove {
+  flex: none;
+  width: 22px;
+  height: 20px;
+  margin: 1px 2px 0 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.grid-head .remove:hover {
+  background: #ffffff1a;
+}
+.grid-head[data-claude="working"] .claude,
+.grid-head[data-claude="waiting"] .claude,
+.grid-head[data-claude="done"] .claude {
+  display: block;
+}
+.grid-head[data-claude="working"] .claude {
+  border: 2px solid color-mix(in srgb, var(--accent) 33%, transparent);
+  border-top-color: var(--accent);
+  animation: claude-spin 0.9s linear infinite;
+}
+.grid-head[data-claude="waiting"] .claude {
+  background: var(--amber);
+}
+.grid-head[data-claude="done"] .claude {
+  background: var(--accent);
+}
+
+/* Bordes que se arrastran para repartir el sitio */
+.grid-split {
+  position: absolute;
+  z-index: 16;
+}
+.grid-split.x {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  margin-left: -4px;
+  cursor: col-resize;
+}
+.grid-split.y {
+  left: 0;
+  right: 0;
+  height: 7px;
+  margin-top: -4px;
+  cursor: row-resize;
+}
+.grid-split:hover {
+  background: color-mix(in srgb, var(--accent) 33%, transparent);
+}
+
+/* Botón de la barra de pestañas */
+.tab-grid {
+  flex: none;
+  width: 26px;
+  height: 24px;
+  margin: 0 0 4px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tab-grid:hover,
+.tab-grid.on {
+  background: #ffffff1a !important;
+}
+.tab-grid.on {
+  color: var(--accent) !important;
+}

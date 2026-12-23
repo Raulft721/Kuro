@@ -1,0 +1,66 @@
+/* Cajitas del prompt: ruta, cambios y fase */
+#promptbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font: 12px "Segoe UI", sans-serif;
+  color: var(--fg-soft);
+  user-select: none;
+}
+#promptbar.hidden {
+  display: none;
+}
+#promptbar .chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  white-space: nowrap;
+}
+#promptbar .chip-path {
+  flex: 0 1 auto;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#promptbar .add {
+  color: var(--accent);
+}
+#promptbar .del {
+  color: var(--red);
+}
+#promptbar .chip-phase {
+  color: var(--blue);
+}
+#promptbar .spacer {
+  flex: 1;
+}
+/* Con Claude: estado y botones */
+#promptbar .chip-claude {
+  color: var(--muted);
+}
+#promptbar .chip-claude[data-claude="working"] {
+  color: var(--blue);
+}
+#promptbar .chip-claude[data-claude="waiting"] {
+  color: var(--amber);
+}
+#promptbar .chip-claude[data-claude="done"] {
+  color: var(--accent);
+}
+#promptbar .chip-button {
+  border: 0;
+  font: inherit;
+  color: var(--fg-soft);
+  cursor: pointer;
+}
+#promptbar .chip-button:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: #fff;
+}

@@ -1,0 +1,11 @@
+/* Estilos de Kuro, repartidos por zona de la interfaz. */
+@import "./base.css";
+@import "./tabs.css";
+@import "./dialogs.css";
+@import "./terminal.css";
+@import "./grid.css";
+@import "./promptbar.css";
+@import "./files.css";
+@import "./markdown.css";
+@import "./palette.css";
+@import "./changes.css";
