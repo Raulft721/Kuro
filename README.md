@@ -2,75 +2,79 @@
 
 # Kuro
 
-A lightweight terminal for Windows 11, built with Tauri 2, Rust and TypeScript. [Versión en español](README.es.md)
+<p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
 
-> **Beta.** It works, but expect rough edges. The interface is in Spanish only.
+Terminal ligera para Windows 11, hecha con Tauri 2, Rust y TypeScript.
 
-![Command blocks](capturas/terminal.webp)
+*A lightweight terminal for Windows 11. The interface is in Spanish; [read this page in English](README.en.md).*
 
-![Grid view](capturas/grid.webp)
+> **Beta.** Funciona, pero puede tener fallos. La interfaz está solo en español.
 
-## Features
+![Bloques por comando](capturas/terminal.webp)
 
-- **Numbered tabs** you can rename, color, reorder and reopen. The session is restored on startup.
-- **Grid view** with terminals and files side by side.
-- **Command blocks**: failed commands show the first line of the error in red, with the details one click away. Copy the command, copy the output or run it again.
-- **Inline suggestions** from your PowerShell history and the files on disk, and "did you mean…?" for typos.
-- **File viewer** (`ver <file>`): rendered or raw Markdown, code, images and PDF. It reloads when the file changes and marks the changed lines.
-- **Git changes** next to the prompt, with a diff panel.
-- **Clickable paths and URLs**.
-- **Claude Code integration** (optional): tab status, and Windows notifications when it finishes or needs your permission.
-- **Command palette** (`Ctrl+Shift+P`).
+![Cuadrícula](capturas/grid.webp)
 
-It supports Windows PowerShell 5.1 and cmd. PowerShell 7 is offered if installed, but suggestions have not been tested with it.
+## Qué tiene
 
-Design goals: under 1 s to start and under 150 MB of RAM with 3 tabs, with no continuous polling.
+- **Pestañas numeradas** a las que puedes poner nombre y color, reordenar y reabrir. La sesión se recupera al abrir.
+- **Cuadrícula** con terminales y archivos a la vez.
+- **Bloques por comando**: si uno falla, sale la primera línea del error en rojo y el resto con un clic. Se puede copiar el comando, copiar la salida o repetirlo.
+- **Sugerencias en gris** sacadas del historial de PowerShell y de los archivos que existen, y "¿Quisiste decir…?" para las erratas.
+- **Visor de archivos** (`ver <archivo>`): Markdown renderizado o en RAW, código, imágenes y PDF. Se recarga cuando el archivo cambia y marca las líneas cambiadas.
+- **Cambios de git** junto al prompt, con un panel de diferencias.
+- **Rutas y enlaces** en los que se puede pulsar.
+- **Integración con Claude Code** (opcional): estado en la pestaña y avisos de Windows cuando termina o necesita tu permiso.
+- **Paleta de comandos** (`Ctrl+Shift+P`).
 
-## Install
+Funciona con Windows PowerShell 5.1 y cmd. PowerShell 7 aparece si está instalado, pero las sugerencias no se han probado con él.
 
-Download the installer from the **Releases** section of this repository, or build it yourself (see below).
+Objetivos de diseño: menos de 1 s de arranque y menos de 150 MB de RAM con 3 pestañas, sin sondeos continuos.
 
-The installer is **not code-signed**, so SmartScreen may show "Windows protected your PC": choose **More info** → **Run anyway**. It installs for your user only and needs no administrator rights. To update, run the new installer on top.
+## Instalar
 
-## Shortcuts
+Descarga el instalador de la sección **Releases** de este repositorio o compílalo tú (más abajo).
 
-| Shortcut | Action |
+El instalador **no está firmado**, así que SmartScreen puede enseñar "Windows protegió su PC": pulsa **Más información** → **Ejecutar de todos modos**. Se instala solo para tu usuario, sin permisos de administrador. Para actualizar, ejecuta el instalador nuevo encima.
+
+## Atajos
+
+| Atajo | Qué hace |
 |---|---|
-| `Ctrl+T` / `Ctrl+W` | New tab / close tab |
-| `Ctrl+Shift+T` | Reopen the last closed tab |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
-| `Ctrl+1`…`Ctrl+8`, `Ctrl+9` | Go to that tab / the last one |
-| `Ctrl+Shift+G` | Grid view |
-| `Ctrl+Shift+P` | Command palette |
-| `Ctrl+C` / `Ctrl+V` | Copy the selection (interrupts if there is none) / paste |
-| `Ctrl+F` | Search |
-| `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+wheel` | Zoom |
-| `Tab` or `→` | Accept the suggestion |
-| `Ctrl+click` | Open a path or link |
-| `Alt+Z` | Wrap long lines in the viewer |
+| `Ctrl+T` / `Ctrl+W` | Nueva pestaña / cerrar |
+| `Ctrl+Shift+T` | Reabrir la última cerrada |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Pestaña siguiente / anterior |
+| `Ctrl+1`…`Ctrl+8`, `Ctrl+9` | Ir a esa pestaña / a la última |
+| `Ctrl+Shift+G` | Cuadrícula |
+| `Ctrl+Shift+P` | Paleta de comandos |
+| `Ctrl+C` / `Ctrl+V` | Copiar la selección (sin selección, interrumpe) / pegar |
+| `Ctrl+F` | Buscar |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+rueda` | Zoom |
+| `Tab` o `→` | Aceptar la sugerencia |
+| `Ctrl+clic` | Abrir una ruta o un enlace |
+| `Alt+Z` | Partir las líneas largas en el visor |
 
-Settings live in `%APPDATA%\Kuro\config.json`.
+La configuración está en `%APPDATA%\Kuro\config.json`.
 
-## What it changes on your computer
+## Qué cambia en tu ordenador
 
-- **PowerShell**: Kuro injects its shell integration when it opens a shell. It does not edit your profile.
-- **Claude Code**: the first time it detects `claude`, Kuro asks before adding its hook to `~/.claude/settings.json`, and makes a backup first. The hook only runs `kuro.exe --hook <event>` locally. Remove it with `kuro.exe --uninstall-hook` or when uninstalling.
+- **PowerShell**: Kuro inyecta su integración al abrir la shell. No modifica tu perfil.
+- **Claude Code**: la primera vez que detecta `claude`, Kuro pide permiso antes de añadir su hook a `~/.claude/settings.json`, y antes hace una copia de seguridad. El hook solo ejecuta `kuro.exe --hook <evento>` en tu ordenador. Se quita con `kuro.exe --uninstall-hook` o al desinstalar.
 
-## Known limitations
+## Limitaciones conocidas
 
-- `http` links in rendered Markdown do nothing yet.
-- With the focus inside a PDF, Kuro's shortcuts do not work until you click outside.
-- After you accept a Claude Code permission request, the tab stays amber until Claude finishes.
-- In cmd there is no permanent history and no "did you mean…?".
+- Los enlaces `http` del Markdown renderizado todavía no hacen nada.
+- Con el foco dentro de un PDF, los atajos de Kuro no funcionan hasta pulsar fuera.
+- Tras aceptar un permiso de Claude Code, la pestaña sigue en ámbar hasta que Claude termina.
+- En cmd no hay historial permanente ni "¿Quisiste decir…?".
 
-## Build
+## Compilar
 
-You need [Node.js](https://nodejs.org) 22.12 or later, [Rust](https://rustup.rs) (stable) and the Visual Studio C++ Build Tools.
+Hacen falta [Node.js](https://nodejs.org) 22.12 o posterior, [Rust](https://rustup.rs) (stable) y las Build Tools de C++ de Visual Studio.
 
 ```powershell
 npm install
-npm run tauri dev      # development
-npm run tauri build    # installer in src-tauri/target/release/bundle/nsis/
+npm run tauri dev      # desarrollo
+npm run tauri build    # instalador en src-tauri/target/release/bundle/nsis/
 ```
 
 Tests:
@@ -81,6 +85,6 @@ npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-## License
+## Licencia
 
 [MIT](LICENSE)
