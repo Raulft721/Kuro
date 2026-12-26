@@ -6,7 +6,8 @@ use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Phase {
-    /// Posición de la fase actual entre todas (1 = la primera).
+    /// Posición de la fase actual entre todas (1 = la primera). Las fases con letra
+    /// (`04b`) forman parte de su número: no suman ni aquí ni en `total`.
     pub current: u32,
     pub total: u32,
     pub name: String,
@@ -66,7 +67,19 @@ fn parse(progress: &str, plans: &[(String, String)]) -> Option<Phase> {
         // Fase hecha: la actual es la siguiente (si era la última, se queda en ella).
         idx = (idx + 1).min(plans.len() - 1);
     }
-    Some(Phase { current: idx as u32 + 1, total: plans.len() as u32, name: title_name(&plans[idx].1) })
+    Some(Phase {
+        current: count_numbers(&plans[..=idx]),
+        total: count_numbers(plans),
+        name: title_name(&plans[idx].1),
+    })
+}
+
+/// Cuántos números de fase distintos hay (`04` y `04b` son el mismo); `plans` va ordenado.
+fn count_numbers(plans: &[(String, String)]) -> u32 {
+    let mut numbers: Vec<&str> =
+        plans.iter().map(|p| p.0.trim_end_matches(|c: char| c.is_ascii_lowercase())).collect();
+    numbers.dedup();
+    numbers.len() as u32
 }
 
 #[cfg(test)]
@@ -83,21 +96,21 @@ mod tests {
     #[test]
     fn fase_en_curso() {
         let p = parse("# Estado\n\n**Fase:** 04 ⏳ (pagos)\n", &plans()).unwrap();
-        assert_eq!(p, Phase { current: 3, total: 5, name: "nombre 04".into() });
+        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04".into() });
     }
 
     #[test]
-    fn fase_hecha_pasa_a_la_siguiente_y_cuenta_sufijos() {
+    fn fase_hecha_pasa_a_la_siguiente_y_los_sufijos_no_suman() {
         let p = parse("**Fase:** 04 ✅ cerrada\n", &plans()).unwrap();
-        assert_eq!(p, Phase { current: 4, total: 5, name: "nombre 04b".into() });
+        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04b".into() });
         let p = parse("**Fase:** 04b ✅\n", &plans()).unwrap();
-        assert_eq!((p.current, p.name.as_str()), (5, "nombre 05"));
+        assert_eq!((p.current, p.name.as_str()), (4, "nombre 05"));
     }
 
     #[test]
     fn ultima_fase_hecha_se_queda() {
         let p = parse("**Fase:** 05 ✅\n", &plans()).unwrap();
-        assert_eq!((p.current, p.total), (5, 5));
+        assert_eq!((p.current, p.total), (4, 4));
     }
 
     #[test]

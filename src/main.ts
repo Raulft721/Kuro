@@ -156,7 +156,7 @@ document.addEventListener(
 settings
   .load()
   .then(async () => {
-    if (!(await restoreSession(model, settings, tabs))) await tabs.openTab(settings.defaultShell, null);
+    if (!(await restoreSession(model, settings, tabs, prompt))) await tabs.openTab(settings.defaultShell, null, undefined, 0);
     if (model.tabs.length === 0) throw new Error("no se abrió ninguna pestaña");
     return invoke("app_ready");
   })

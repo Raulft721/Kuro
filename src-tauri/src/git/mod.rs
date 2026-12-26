@@ -48,30 +48,59 @@ pub struct ChangeList {
     pub files: Vec<ChangedFile>,
 }
 
-/// Archivos cambiados en el repositorio de `dir`. `None` si no es un repositorio (o no hay git).
-pub fn list(dir: &Path) -> Option<ChangeList> {
-    // `-z` evita comillas y escapes en las rutas.
-    let root = String::from_utf8(git(dir, &["rev-parse", "--show-toplevel"])?).ok()?;
-    let root = Path::new(root.trim());
-    let has_head = git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).is_some();
+const TOPLEVEL: [&str; 2] = ["rev-parse", "--show-toplevel"];
+// `-z` evita comillas y escapes en las rutas.
+const NUMSTAT: [&str; 4] = ["diff", "--numstat", "-z", "HEAD"];
+const UNTRACKED: [&str; 4] = ["ls-files", "-z", "--others", "--exclude-standard"];
 
-    let mut files = Vec::new();
-    if has_head {
-        let numstat = git(root, &["diff", "--numstat", "-z", "HEAD"])?;
-        files = parse_numstat(&String::from_utf8_lossy(&numstat));
-    }
-    // Sin commits no hay HEAD: todo lo que hay en el índice también cuenta como nuevo.
-    let args: &[&str] = if has_head {
-        &["ls-files", "-z", "--others", "--exclude-standard"]
-    } else {
-        &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+/// Archivos cambiados en el repositorio de `dir`. `None` si no es un repositorio (o no hay git).
+///
+/// Casi todo el tiempo se va en arrancar cada `git`, así que se lanzan los tres a la vez en la
+/// raíz que se ve a ojo (la carpeta con `.git`). La raíz buena la sigue diciendo git: si no es
+/// esa (`core.worktree`, `GIT_DIR`…), lo calculado no vale y se repite en la suya.
+pub fn list(dir: &Path) -> Option<ChangeList> {
+    let guess = dir.ancestors().find(|d| d.join(".git").exists());
+    let (root, early) = match guess {
+        Some(guess) => std::thread::scope(|s| {
+            let root = s.spawn(|| git(dir, &TOPLEVEL));
+            let outputs = diff_and_untracked(guess);
+            (root.join().ok().flatten(), Some((guess, outputs)))
+        }),
+        None => (git(dir, &TOPLEVEL), None),
     };
-    let listed = git(root, args)?;
+    let root = String::from_utf8(root?).ok()?;
+    let root = Path::new(root.trim());
+    let (numstat, untracked) = match early {
+        Some((guess, outputs)) if same_dir(guess, root) => outputs,
+        _ => diff_and_untracked(root),
+    };
+
+    let (mut files, listed) = match numstat {
+        Some(numstat) => (parse_numstat(&String::from_utf8_lossy(&numstat)), untracked?),
+        // Falla con commits: no se sabe qué ha cambiado.
+        None if git(root, &["rev-parse", "--verify", "-q", "HEAD"]).is_some() => return None,
+        // Sin commits no hay HEAD: todo lo que hay en el índice también cuenta como nuevo.
+        None => (Vec::new(), git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?),
+    };
     for name in String::from_utf8_lossy(&listed).split('\0').filter(|n| !n.is_empty()) {
         let added = count_lines(&root.join(name));
         files.push(ChangedFile { path: name.into(), old: None, added, removed: 0, untracked: true });
     }
     Some(ChangeList { root: root.to_string_lossy().replace('/', "\\"), files })
+}
+
+/// Lo cambiado y lo que git aún no sigue, a la vez.
+fn diff_and_untracked(root: &Path) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    std::thread::scope(|s| {
+        let numstat = s.spawn(|| git(root, &NUMSTAT));
+        let untracked = git(root, &UNTRACKED);
+        (numstat.join().ok().flatten(), untracked)
+    })
+}
+
+/// ¿Son la misma carpeta? (git la da con `/` y sin enlaces por medio)
+fn same_dir(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Suma de los cambios de la carpeta, para la cajita del prompt.
@@ -219,6 +248,76 @@ mod tests {
         // Desde una subcarpeta también se ve todo el repositorio.
         fs::create_dir(d.join("sub")).unwrap();
         assert_eq!(changes(&d.join("sub")), Some(Changes { files: 3, added: 5, removed: 1 }));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn la_raiz_la_decide_git() {
+        // `core.worktree` apunta a otra carpeta: la que tiene `.git` no es la raíz.
+        let d = temp("worktree");
+        let (repo, work) = (d.join("repo"), d.join("fuera con ñ"));
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&work).unwrap();
+        run(&repo, &["init", "-q"]);
+        run(&repo, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        run(&repo, &["config", "core.worktree", &work.to_string_lossy().replace('\\', "/")]);
+        fs::write(repo.join("no.txt"), "a\n").unwrap();
+        fs::write(work.join("si.txt"), "a\nb\n").unwrap();
+        // Desde fuera de la carpeta de trabajo git no da raíz; desde dentro no hay `.git`.
+        assert_eq!(changes(&repo), changes_in_order(&repo));
+        assert_eq!(changes(&work), None);
+        // Árbol de trabajo aparte: ahí `.git` es un archivo.
+        run(&repo, &["config", "--unset", "core.worktree"]);
+        let tree = d.join("rama");
+        run(&repo, &["worktree", "add", "-q", "-b", "rama", &tree.to_string_lossy()]);
+        fs::write(tree.join("z.txt"), "a\n").unwrap();
+        fs::create_dir(tree.join("sub")).unwrap();
+        assert_eq!(changes(&tree.join("sub")), Some(Changes { files: 1, added: 1, removed: 0 }));
+        // Un repositorio dentro de otro enseña lo suyo, no lo del de fuera.
+        let inner = tree.join("dentro");
+        fs::create_dir(&inner).unwrap();
+        run(&inner, &["init", "-q"]);
+        assert_eq!(changes(&inner), Some(Changes::default()));
+        // `.git` que no es un repositorio: git sigue buscando hacia arriba o falla; manda él.
+        let fake = d.join("falso");
+        fs::create_dir_all(fake.join(".git")).unwrap();
+        assert_eq!(changes(&fake), None);
+        let fake = tree.join("sub").join("falso");
+        fs::create_dir_all(fake.join(".git")).unwrap();
+        assert_eq!(changes(&fake), changes_in_order(&fake));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Lo mismo pidiéndoselo a git paso a paso, con la raíz ya sabida.
+    fn changes_in_order(dir: &Path) -> Option<Changes> {
+        let root = String::from_utf8(git(dir, &TOPLEVEL)?).unwrap();
+        let root = Path::new(root.trim());
+        let mut files = parse_numstat(&String::from_utf8(git(root, &NUMSTAT)?).unwrap());
+        for n in String::from_utf8(git(root, &UNTRACKED)?).unwrap().split('\0').filter(|n| !n.is_empty()) {
+            let added = count_lines(&root.join(n));
+            files.push(ChangedFile { path: n.into(), old: None, added, removed: 0, untracked: true });
+        }
+        Some(Changes {
+            files: files.len() as u32,
+            added: files.iter().map(|f| f.added).sum(),
+            removed: files.iter().map(|f| f.removed).sum(),
+        })
+    }
+
+    #[test]
+    fn renombrados_y_repositorio_sin_commits_con_indice() {
+        let d = temp("indice ñ");
+        run(&d, &["init", "-q"]);
+        fs::write(d.join("a b.txt"), "uno\ndos\ntres\n").unwrap();
+        run(&d, &["add", "."]);
+        fs::write(d.join("suelto.txt"), "x\n").unwrap();
+        assert_eq!(changes(&d), Some(Changes { files: 2, added: 4, removed: 0 }));
+        run(&d, &["add", "."]);
+        run(&d, &["commit", "-q", "-m", "x"]);
+        run(&d, &["mv", "a b.txt", "canción.txt"]);
+        let l = list(&d).unwrap();
+        assert_eq!((l.files.len(), l.files[0].path.as_str(), l.files[0].old.as_deref()), (1, "canción.txt", Some("a b.txt")));
+        assert!(diff(Path::new(&l.root), &l.files[0]).unwrap().contains("rename to"));
         let _ = fs::remove_dir_all(&d);
     }
 }

@@ -72,9 +72,11 @@ export function attachBlocks(
   const fixNames = new WeakMap<Block, string>(); // el nombre que se propone, para el aviso
 
   const screen = () => container.querySelector<HTMLElement>(".xterm-screen");
+  // El tamaño lo escribe xterm en el estilo. No se mide (`offsetWidth`): esto se pide por cada
+  // bloque en cada redibujado, y medir obligaba a recolocar la página entera cada vez.
   const cell = () => {
-    const s = screen();
-    return { w: s ? s.offsetWidth / term.cols : 0, h: s ? s.offsetHeight / term.rows : 0 };
+    const s = screen()?.style;
+    return { w: (parseFloat(s?.width ?? "") || 0) / term.cols, h: (parseFloat(s?.height ?? "") || 0) / term.rows };
   };
   const refreshTheme = () => container.style.setProperty("--kuro-bg", background());
   refreshTheme();

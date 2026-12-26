@@ -3,6 +3,8 @@
 pub mod integration;
 pub mod shell;
 mod batch;
+pub mod early;
+mod job;
 mod own;
 mod procs;
 mod utf8;
@@ -10,7 +12,7 @@ mod utf8;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 
@@ -42,11 +44,19 @@ impl Session {
     }
 }
 
+/// Lo primero que hace ConPTY: preguntar dónde está el cursor y esperar la respuesta.
+const CURSOR_QUERY: &str = "\x1b[6n";
+/// En una terminal nueva siempre está arriba del todo.
+const CURSOR_ANSWER: &str = "\x1b[1;1R";
+
 type Sessions = Arc<Mutex<HashMap<u32, Session>>>;
 
 /// Estado compartido con todas las terminales abiertas.
 pub struct PtyManager {
     sessions: Sessions,
+    /// `true` al cerrar Kuro. Cada `spawn` lo tiene en lectura mientras dura y `shutdown` lo pide
+    /// en escritura: espera a las shells a medio abrir y las cierra también.
+    closing: RwLock<bool>,
     next_id: AtomicU32,
     /// `MaximumHistoryCount` que pide la configuración (0: no tocar).
     history_limit: AtomicU32,
@@ -61,10 +71,20 @@ fn size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
+fn write_to(sessions: &Sessions, id: u32, data: &str) -> Result<(), String> {
+    let mut sessions = sessions.lock().unwrap();
+    let s = sessions.get_mut(&id).ok_or("terminal no encontrada")?;
+    s.writer
+        .write_all(data.as_bytes())
+        .map_err(|e| e.to_string())?;
+    s.writer.flush().map_err(|e| e.to_string())
+}
+
 impl PtyManager {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(Mutex::new(HashMap::new())),
+            closing: RwLock::new(false),
             next_id: AtomicU32::new(1),
             history_limit: AtomicU32::new(0),
         }
@@ -84,6 +104,9 @@ impl PtyManager {
     /// - el vigilante espera a que la shell termine (`exit`), cierra la pseudoconsola
     ///   (ConPTY no da EOF por sí sola al morir la shell) y llama a `on_exit`.
     ///   No llama a `on_exit` (que recibe el id) si la terminal ya se había cerrado desde Kuro.
+    ///
+    /// A la pregunta inicial de ConPTY (posición del cursor) se contesta aquí, sin que salga por
+    /// `on_output`: puede no haber interfaz todavía, y una segunda respuesta sería una tecla suelta.
     pub fn spawn(
         &self,
         kind: ShellKind,
@@ -94,6 +117,10 @@ impl PtyManager {
         on_output: impl FnMut(String) -> bool + Send + 'static,
         on_exit: impl FnOnce(u32) + Send + 'static,
     ) -> Result<u32, String> {
+        let closing = self.closing.read().unwrap();
+        if *closing {
+            return Err("Kuro se está cerrando".into());
+        }
         let pair = native_pty_system()
             .openpty(size(cols, rows))
             .map_err(|e| e.to_string())?;
@@ -136,6 +163,9 @@ impl PtyManager {
         cmd.env("PROMPT", integration::cmd_prompt(user_prompt.as_deref()));
 
         let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+        if let Some(process) = child.as_raw_handle() {
+            job::tie(process);
+        }
         drop(pair.slave);
         let killer = child.clone_killer();
         let pid = child.process_id();
@@ -164,17 +194,24 @@ impl PtyManager {
 
         let batcher =
             batch::start(format!("pty-send-{id}"), on_output).map_err(|e| e.to_string())?;
+        let answer_to = Arc::clone(&self.sessions);
         std::thread::Builder::new()
             .name(format!("pty-read-{id}"))
             .spawn(move || {
                 let mut buf = [0u8; 16 * 1024];
                 let mut text = Utf8Stream::default();
                 let mut fase = own::FaseFilter::default();
+                let mut answered = false;
                 while let Ok(n) = reader.read(&mut buf) {
                     if n == 0 {
                         break;
                     }
-                    let s = fase.push(text.push(&buf[..n]), own::fase_line);
+                    let mut s = fase.push(text.push(&buf[..n]), own::fase_line);
+                    if !answered && s.contains(CURSOR_QUERY) {
+                        answered = true;
+                        s = s.replacen(CURSOR_QUERY, "", 1);
+                        let _ = write_to(&answer_to, id, CURSOR_ANSWER);
+                    }
                     if !s.is_empty() && !batcher.push(&s) {
                         break;
                     }
@@ -203,12 +240,7 @@ impl PtyManager {
     }
 
     pub fn write(&self, id: u32, data: &str) -> Result<(), String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let s = sessions.get_mut(&id).ok_or("terminal no encontrada")?;
-        s.writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
-        s.writer.flush().map_err(|e| e.to_string())
+        write_to(&self.sessions, id, data)
     }
 
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), String> {
@@ -231,8 +263,9 @@ impl PtyManager {
         pid.is_some_and(procs::shell_has_children)
     }
 
-    /// Cierra todas las terminales (al cerrar la ventana).
+    /// Cierra todas las terminales (al cerrar la ventana) y ya no deja abrir más.
     pub fn shutdown(&self) {
+        *self.closing.write().unwrap() = true;
         let sessions: Vec<Session> = self
             .sessions
             .lock()
@@ -283,8 +316,6 @@ mod tests {
                 },
             )
             .expect("shell");
-        // Al arrancar, ConPTY pregunta la posición del cursor; se responde como xterm.
-        m.write(id, "\x1b[1;1R").unwrap();
         (id, out_rx, exit_rx)
     }
 
@@ -354,6 +385,31 @@ mod tests {
         }
         // Cerrada desde Kuro: no se avisa como si la shell hubiera hecho `exit`.
         assert!(exit_rx.recv_timeout(Duration::from_secs(1)).is_err());
+    }
+
+    /// Las shells se abren en otro hilo: al cerrar Kuro puede haber alguna a medias.
+    #[test]
+    fn cerrar_kuro_con_shells_a_medio_abrir_no_deja_ninguna() {
+        separate_history();
+        let m = PtyManager::new();
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let m = &m;
+                s.spawn(move || {
+                    // Escalonadas, para que el cierre pille a unas antes y a otras después.
+                    std::thread::sleep(Duration::from_millis(10 * i));
+                    let _ = m.spawn(ShellKind::Cmd, None, 80, 24, None, |_| true, |_| {});
+                });
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            m.shutdown();
+        });
+        let left = m.sessions.lock().unwrap().len();
+        // Si falla, que el propio test no deje shells vivas.
+        for (_, s) in m.sessions.lock().unwrap().drain() {
+            s.close();
+        }
+        assert_eq!(left, 0, "shells abiertas después de cerrar Kuro");
     }
 
     /// Marcas `ESC ] 133;D;<código> BEL` de la salida, en orden.
@@ -468,7 +524,6 @@ mod tests {
                 |_| {},
             )
             .expect("cmd");
-        m.write(id, "\x1b[1;1R").unwrap();
         m.write(id, "echo tab=%KURO_TAB_ID%.\r").unwrap();
         let mut out = String::new();
         let ok = wait_for(&rx, &mut out, |o| o.contains(&format!("tab={id}.")).then_some(()));
@@ -496,7 +551,6 @@ mod tests {
                 |_| {},
             )
             .expect("cmd");
-        m.write(id, "\x1b[1;1R").unwrap();
         m.write(id, "ver sub\\a b.md\r").unwrap();
         m.write(id, "fase\r").unwrap();
         m.write(id, "probar\r").unwrap();
@@ -561,10 +615,6 @@ mod tests {
             let end = Instant::now() + Duration::from_secs(20);
             while Instant::now() < end && !all.contains("]133;B") {
                 if let Ok(s) = rx.recv_timeout(Duration::from_millis(200)) {
-                    // Al arrancar, ConPTY pregunta dónde está el cursor y espera la respuesta.
-                    if s.contains("\u{1b}[6n") {
-                        m.write(id, "\u{1b}[1;1R").unwrap();
-                    }
                     all.push_str(&s);
                 }
             }

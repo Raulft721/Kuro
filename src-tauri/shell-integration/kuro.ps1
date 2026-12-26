@@ -22,20 +22,33 @@ function global:__KuroOsc([string]$body) {
 
 # Nombres que se pueden ejecutar (PATH, cmdlets, alias y funciones), para "¿Quisiste
 # decir…?". Cuesta unos cientos de ms: solo se manda la primera vez que un comando no
-# existe. En trozos, para no mandar una secuencia enorme.
+# existe. Las carpetas del PATH se leen directamente: pedírselas a PowerShell
+# (`GetCommandName`) da lo mismo y tarda unas cuatro veces más.
 function global:__KuroSendCommands {
-    $names = @($ExecutionContext.InvokeCommand.GetCommandName('*', $true, $false)) +
-        @(Get-Command -CommandType Cmdlet, Alias, Function -ErrorAction SilentlyContinue | ForEach-Object Name)
-    $chunk = New-Object System.Text.StringBuilder
-    foreach ($name in $names) {
-        if ($name -notmatch '^[\w.-]+$') { continue }
-        [void]$chunk.Append($name).Append(' ')
-        if ($chunk.Length -gt 2000) {
-            [Console]::Write((__KuroOsc "7777;commands;;$chunk"))
-            [void]$chunk.Clear()
-        }
+    $found = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($command in Get-Command -CommandType Cmdlet, Alias, Function -ErrorAction SilentlyContinue) {
+        [void]$found.Add($command.Name)
     }
-    if ($chunk.Length) { [Console]::Write((__KuroOsc "7777;commands;;$chunk")) }
+    $extensions = "$env:PATHEXT;.PS1".Split(';')
+    foreach ($entry in "$env:Path".Split(';')) {
+        if (-not $entry.Trim()) { continue }
+        # Una carpeta del PATH que no se puede leer no corta la lista ni deja rastro en `$Error`.
+        try {
+            $dir = [System.IO.Path]::Combine($PWD.ProviderPath, $entry.Trim())
+            if (-not [System.IO.Directory]::Exists($dir)) { continue }
+            foreach ($file in [System.IO.Directory]::GetFiles($dir)) {
+                if ($extensions -contains [System.IO.Path]::GetExtension($file)) {
+                    [void]$found.Add([System.IO.Path]::GetFileName($file))
+                }
+            }
+        } catch { $global:Error.RemoveAt(0) }
+    }
+    # Sin repetidos y en trozos de unos 8 KB, para no mandar una secuencia enorme.
+    $names = @([string[]]$found -match '^[\w.-]+$')
+    for ($i = 0; $i -lt $names.Count; $i += 500) {
+        $chunk = $names[$i..[Math]::Min($i + 499, $names.Count - 1)] -join ' '
+        [Console]::Write((__KuroOsc "7777;commands;;$chunk"))
+    }
 }
 
 function global:prompt {

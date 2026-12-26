@@ -10,6 +10,12 @@ use std::time::Duration;
 
 /// Espera mínima entre dos envíos: medio fotograma a 60 Hz.
 const GAP: Duration = Duration::from_millis(8);
+/// En una salida larga se manda (y la página dibuja) unas 30 veces por segundo, no 60: dibujar
+/// le quita procesador a la shell, y listar miles de archivos tardaba bastante más.
+const LONG_GAP: Duration = Duration::from_millis(33);
+/// Envíos seguidos, sin un hueco de calma, para darla por larga (unos 0,3 s). Lo que redibuja
+/// a ratos (Claude Code, una barra de progreso) no llega.
+const LONG_AFTER: u32 = 30;
 /// Más que esto no es el eco de una tecla, sino el principio de algo largo (por ejemplo,
 /// un programa que redibuja la pantalla): se espera un poco para no mandarlo en dos veces.
 const SHORT: usize = 256;
@@ -66,6 +72,7 @@ pub fn start(
 ) -> std::io::Result<Batcher> {
     let shared = Arc::new(Shared::default());
     let batcher = Batcher(Arc::clone(&shared));
+    let mut streak = 0; // envíos seguidos con más salida ya esperando
     std::thread::Builder::new().name(name).spawn(move || loop {
         let text = {
             let mut state = shared.state.lock().unwrap();
@@ -88,7 +95,9 @@ pub fn start(
             shared.changed.notify_all();
             return;
         }
-        std::thread::sleep(GAP);
+        std::thread::sleep(if streak < LONG_AFTER { GAP } else { LONG_GAP });
+        let quiet = shared.state.lock().unwrap().pending.is_empty();
+        streak = if quiet { 0 } else { streak + 1 };
     })?;
     Ok(batcher)
 }
@@ -97,6 +106,7 @@ pub fn start(
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::time::Instant;
 
     const LIMIT: Duration = Duration::from_secs(5);
 
@@ -122,6 +132,35 @@ mod tests {
         let b = start("test".into(), move |s| tx.send(s).is_ok()).unwrap();
         b.push("a");
         assert_eq!(rx.recv_timeout(LIMIT).unwrap(), "a");
+    }
+
+    #[test]
+    fn una_salida_larga_sale_en_menos_envios_y_tras_la_calma_vuelve_a_ir_rapido() {
+        const SENDS: usize = LONG_AFTER as usize + 5;
+        let (tx, rx) = mpsc::channel();
+        let slot = Arc::new(std::sync::OnceLock::<Batcher>::new());
+        let again = Arc::clone(&slot);
+        let mut n = 0;
+        // Cada envío deja ya el siguiente esperando: una salida sin huecos, vaya como vaya el equipo.
+        let b = start("test".into(), move |_| {
+            n += 1;
+            if n % SENDS != 0 {
+                again.get().unwrap().push("x");
+            }
+            tx.send(Instant::now()).is_ok()
+        })
+        .unwrap();
+        let b = slot.get_or_init(|| b);
+        for _ in 0..2 {
+            b.push("x");
+            let sent: Vec<Instant> = (0..SENDS).map(|_| rx.recv_timeout(LIMIT).unwrap()).collect();
+            let gaps: Vec<Duration> = sent.windows(2).map(|w| w[1] - w[0]).collect();
+            let (first, last) = gaps.split_at(LONG_AFTER as usize);
+            assert!(first.iter().any(|g| *g < LONG_GAP), "{first:?}");
+            // La hora se toma justo después de despertar: se deja 1 ms de margen.
+            assert!(last.iter().all(|g| *g >= LONG_GAP - Duration::from_millis(1)), "{last:?}");
+            std::thread::sleep(LONG_GAP * 3); // calma
+        }
     }
 
     #[test]

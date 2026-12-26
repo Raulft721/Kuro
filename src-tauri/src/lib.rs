@@ -15,9 +15,11 @@ mod phase;
 mod pty;
 mod winstate;
 
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use hook::Message;
+use pty::early::{EarlyShells, Opened};
 use pty::shell::ShellKind;
 use pty::PtyManager;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -196,44 +198,63 @@ fn pty_message(text: String) -> InvokeResponseBody {
     }
 }
 
+/// Abre una shell. Corre fuera del hilo principal: crear el proceso tarda y, con varias pestañas
+/// en la sesión, irían de una en una y las demás llamadas esperarían.
+/// `slot` es la posición en la sesión que se recupera: si su shell ya se lanzó al empezar, se da esa.
 #[tauri::command]
-fn pty_spawn(
+async fn pty_spawn(
     app: AppHandle,
-    state: State<'_, PtyManager>,
     shell: ShellKind,
     cwd: Option<String>,
     cols: u16,
     rows: u16,
     previous: Option<String>,
+    slot: Option<usize>,
     output: Channel<InvokeResponseBody>,
-) -> Result<u32, String> {
-    // Límite del historial de PSReadLine (se lee cada vez: el archivo se puede editar).
-    if let Some(dir) = config::data_dir() {
-        state.set_history_limit(config::load_config(&dir.join("config.json")).config.history_limit);
-    }
-    // Si la shell termina sola (`exit`), la interfaz cierra esa pestaña.
-    state.spawn(
-        shell,
-        cwd,
-        cols,
-        rows,
-        previous.as_deref(),
-        move |s| output.send(pty_message(s)).is_ok(),
-        move |id| {
-            let _ = app.emit("pty-exit", id);
-        },
-    )
+) -> Result<Opened, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Arc<PtyManager>>();
+        // Si la shell termina sola (`exit`), la interfaz cierra esa pestaña.
+        let exit_app = app.clone();
+        let on_exit = move |id| {
+            let _ = exit_app.emit("pty-exit", id);
+        };
+        let ready = slot.and_then(|slot| {
+            let (output, on_exit) = (output.clone(), on_exit.clone());
+            let send = move |s| output.send(pty_message(s)).is_ok();
+            app.state::<EarlyShells>().claim(&state, slot, shell, cwd.as_deref(), send, on_exit)
+        });
+        if let Some(opened) = ready {
+            return Ok(opened);
+        }
+        // Límite del historial de PSReadLine (se lee cada vez: el archivo se puede editar).
+        if let Some(dir) = config::data_dir() {
+            state.set_history_limit(config::load_config(&dir.join("config.json")).config.history_limit);
+        }
+        let id = state.spawn(
+            shell,
+            cwd,
+            cols,
+            rows,
+            previous.as_deref(),
+            move |s| output.send(pty_message(s)).is_ok(),
+            on_exit,
+        )?;
+        Ok(Opened { id, cols, rows })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Cierra la terminal de una pestaña.
 #[tauri::command]
-fn pty_close(state: State<'_, PtyManager>, id: u32) {
+fn pty_close(state: State<'_, Arc<PtyManager>>, id: u32) {
     state.close(id);
 }
 
 /// ¿Tiene esa terminal un programa en marcha (un proceso hijo de la shell)?
 #[tauri::command]
-fn pty_busy(state: State<'_, PtyManager>, id: u32) -> bool {
+fn pty_busy(state: State<'_, Arc<PtyManager>>, id: u32) -> bool {
     state.has_running_program(id)
 }
 
@@ -289,19 +310,20 @@ fn app_exit(app: AppHandle) {
 }
 
 #[tauri::command]
-fn pty_write(state: State<'_, PtyManager>, id: u32, data: String) -> Result<(), String> {
+fn pty_write(state: State<'_, Arc<PtyManager>>, id: u32, data: String) -> Result<(), String> {
     state.write(id, &data)
 }
 
 #[tauri::command]
-fn pty_resize(state: State<'_, PtyManager>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+fn pty_resize(state: State<'_, Arc<PtyManager>>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
     state.resize(id, cols, rows)
 }
 
 /// La interfaz avisa de que ya se puede escribir. Si existe `KURO_READY_FILE`
 /// (lo pone el script de medir), se escriben ahí los milisegundos desde el arranque.
 #[tauri::command]
-fn app_ready(start: State<'_, StartTime>) {
+fn app_ready(start: State<'_, StartTime>, early: State<'_, EarlyShells>, ptys: State<'_, Arc<PtyManager>>) {
+    early.discard(&ptys);
     if let Ok(path) = std::env::var("KURO_READY_FILE") {
         let ms = start.0.elapsed().as_millis();
         let _ = std::fs::write(path, ms.to_string());
@@ -425,6 +447,22 @@ fn set_app_id() {
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(install::APP_ID)) };
 }
 
+/// Tiempo de sobra para que la interfaz recoja las shells lanzadas al empezar.
+const UNCLAIMED_LIMIT: Duration = Duration::from_secs(30);
+
+/// Lanza ya las shells de la sesión: arrancan mientras se crea la ventana. La configuración se lee
+/// aquí, antes que la interfaz, para que no la creen las dos a la vez la primera vez.
+fn launch_session(ptys: &Arc<PtyManager>) -> EarlyShells {
+    let early = EarlyShells::default();
+    if let Some(dir) = config::data_dir() {
+        let config = config::load_config(&dir.join("config.json")).config;
+        ptys.set_history_limit(config.history_limit);
+        let session = config::load_session(&dir.join("session.json"));
+        early.launch(ptys, pty::early::plan(&session, &config, |k| k.path().is_some()));
+    }
+    early
+}
+
 pub fn run() {
     let start = StartTime(Instant::now());
 
@@ -450,12 +488,22 @@ pub fn run() {
         }
     };
 
+    let ptys = Arc::new(PtyManager::new());
+    let early = launch_session(&ptys);
+
     tauri::Builder::default()
         .manage(start)
-        .manage(PtyManager::new())
+        .manage(ptys)
+        .manage(early)
         .manage(dirwatch::DirWatcher::default())
         .manage(filewatch::FileWatcher::default())
         .setup(move |app| {
+            // Si la interfaz no llegara a cargar, las shells lanzadas se quedarían ahí para nada.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(UNCLAIMED_LIMIT);
+                handle.state::<EarlyShells>().discard(&handle.state::<Arc<PtyManager>>());
+            });
             // La ventana nace escondida (`visible: false`) para colocarla antes de que se vea.
             if let Some(w) = app.get_webview_window("main") {
                 if let Some(s) = config::data_dir().and_then(|d| winstate::load(&d.join("window.json"))) {
@@ -524,7 +572,7 @@ pub fn run() {
         .expect("no se pudo crear la app")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                app.state::<PtyManager>().shutdown();
+                app.state::<Arc<PtyManager>>().shutdown();
             }
         });
 }

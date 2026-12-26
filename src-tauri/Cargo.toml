@@ -1,6 +1,6 @@
 [package]
 name = "kuro"
-version = "0.2.3"
+version = "0.2.4"
 description = "Terminal ligera para Windows"
 license = "MIT"
 edition = "2021"
@@ -29,6 +29,7 @@ windows = { version = "0.62", features = [
   "Win32_Storage_FileSystem",
   "Win32_Security",
   "Win32_System_IO",
+  "Win32_System_JobObjects",
   "UI_Notifications",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_UI_WindowsAndMessaging",

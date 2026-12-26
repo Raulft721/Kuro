@@ -9,9 +9,10 @@ export function rowStarts(rows: number[]): number[] {
   return starts;
 }
 
-// Texto de la columna de números: cada número y tantas filas vacías como ocupe de más su línea.
-export function gutterText(rows: number[]): string {
-  return rows.map((r, i) => `${i + 1}${"\n".repeat(r - 1)}`).join("\n");
+// Texto de la columna de números: cada número (desde el de la línea `first`, que empieza en 0) y
+// tantas filas vacías como ocupe de más su línea.
+export function gutterText(rows: number[], first = 0): string {
+  return rows.map((r, i) => `${first + i + 1}${"\n".repeat(r - 1)}`).join("\n");
 }
 
 // Línea que ocupa la fila `row`.

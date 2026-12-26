@@ -21,6 +21,9 @@ export interface ChangesPanel {
 const el = (tag: string, cls: string, text = ""): HTMLElement =>
   Object.assign(document.createElement(tag), { className: cls, textContent: text });
 
+// ¿Se le pide a git lo mismo para los dos? (las líneas cambiadas no cuentan)
+const sameFile = (a: ChangedFile, b: ChangedFile) => a.path === b.path && a.old === b.old && a.untracked === b.untracked;
+
 export function createChangesPanel(openFile: (path: string) => void): ChangesPanel {
   let root: HTMLElement | null = null;
   let cwd = "";
@@ -29,6 +32,9 @@ export function createChangesPanel(openFile: (path: string) => void): ChangesPan
   let selected: string | null = null;
   let seq = 0; // las respuestas viejas se descartan
   let back: HTMLElement | null = null;
+  // Lo último que se enseñó: al volver a cargar esa carpeta se piden sus diferencias a la vez que
+  // la lista, y solo se usan si resulta ser el archivo que toca.
+  let shown: { cwd: string; repo: string; file: ChangedFile } | null = null;
 
   const list = el("div", "chg-list");
   const title = el("span", "chg-title");
@@ -71,9 +77,12 @@ export function createChangesPanel(openFile: (path: string) => void): ChangesPan
     return r;
   }
 
-  async function show(file: ChangedFile, keepScroll = false): Promise<void> {
+  const askDiff = (repo: string, file: ChangedFile) => invoke<string>("changes_diff", { root: repo, file });
+
+  async function show(file: ChangedFile, keepScroll = false, early?: Promise<string>): Promise<void> {
     const mine = ++seq;
     selected = file.path;
+    shown = { cwd, repo, file };
     for (const b of list.children) {
       const on = (b as HTMLElement).dataset.path === selected;
       b.classList.toggle("on", on);
@@ -81,7 +90,7 @@ export function createChangesPanel(openFile: (path: string) => void): ChangesPan
     }
     let lines: DiffLine[];
     try {
-      lines = parseUnified(await invoke<string>("changes_diff", { root: repo, file }));
+      lines = parseUnified(await (early ?? askDiff(repo, file)));
     } catch (e) {
       lines = [{ kind: "note", text: `No se pueden ver las diferencias: ${e}` }];
     }
@@ -94,6 +103,9 @@ export function createChangesPanel(openFile: (path: string) => void): ChangesPan
 
   async function load(): Promise<boolean> {
     const mine = ++seq;
+    const guess = shown?.cwd === cwd ? shown : null;
+    const early = guess && askDiff(guess.repo, guess.file);
+    early?.catch(() => {}); // si no se llega a usar, su fallo da igual
     const reply = await invoke<{ root: string; files: ChangedFile[] } | null>("changes_list", { cwd });
     if (mine !== seq) return true; // ya se pidió otra cosa
     if (!reply) return false;
@@ -115,7 +127,9 @@ export function createChangesPanel(openFile: (path: string) => void): ChangesPan
       }),
     );
     const same = files.find((f) => f.path === selected);
-    if (files.length) await show(same ?? files[0], !!same);
+    const next = same ?? files[0];
+    const hit = guess && next && guess.repo === repo && sameFile(guess.file, next);
+    if (next) await show(next, !!same, hit ? early! : undefined);
     else {
       title.textContent = "";
       body.replaceChildren(row({ kind: "note", text: "No hay cambios desde el último commit" }));

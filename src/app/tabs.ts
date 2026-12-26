@@ -31,9 +31,10 @@ export interface Tabs {
   readonly terms: ReadonlyMap<number, TerminalHandle>;
   readonly views: ReadonlyMap<number, FileViewHandle>;
   select(id: number): void;
-  makeTerminal(shell: ShellKind, cwd: string | null, previous?: string): Promise<TerminalHandle>;
+  // `slot`: posición en la sesión que se recupera (su shell puede estar ya lanzada).
+  makeTerminal(shell: ShellKind, cwd: string | null, previous?: string, slot?: number): Promise<TerminalHandle>;
   register(handle: TerminalHandle, shell: ShellKind, cwd: string | null): boolean;
-  openTab(shell: ShellKind, cwd: string | null, previous?: string): Promise<number | null>;
+  openTab(shell: ShellKind, cwd: string | null, previous?: string, slot?: number): Promise<number | null>;
   // Reabre la última pestaña cerrada, en el sitio en el que estaba y con lo que se veía en ella.
   reopen(): Promise<void>;
   openFile(path: string, activate?: boolean, line?: number | null, column?: number | null): Promise<boolean>;
@@ -118,11 +119,15 @@ export function createTabs({ host, model, settings, session, claude, bar, prompt
   }));
 
   // Crea la terminal (y su shell) sin registrarla todavía en las pestañas.
-  const makeTerminal = (shell: ShellKind, cwd: string | null, previous?: string) =>
+  const makeTerminal = (shell: ShellKind, cwd: string | null, previous?: string, slot?: number) =>
     createTerminal(host, {
       shell,
       cwd,
       previous,
+      slot,
+      onSize: (size) => {
+        if (!grid.isOpen) session.setSize(size); // en la cuadrícula es solo el de su hueco
+      },
       config: settings.config,
       onZoom: (step) => settings.zoom(step),
       onOpenPath: (path, line, column) => void openLink(path, line, column),
@@ -251,18 +256,19 @@ export function createTabs({ host, model, settings, session, claude, bar, prompt
       return false;
     }
     terms.set(handle.id, handle);
-    model.open({ id: handle.id, shell, cwd });
+    // Una shell ya lanzada pudo decir su carpeta antes de tener pestaña.
+    model.open({ id: handle.id, shell, cwd: handle.cwd ?? cwd });
     return true;
   }
 
   // Abre una pestaña nueva. Mientras arranca la shell se ignoran más aperturas seguidas
   // (un `Ctrl+T` mantenido no debe abrir decenas).
   let opening = false;
-  async function openTab(shell: ShellKind, cwd: string | null, previous?: string): Promise<number | null> {
+  async function openTab(shell: ShellKind, cwd: string | null, previous?: string, slot?: number): Promise<number | null> {
     if (opening) return null;
     opening = true;
     try {
-      const handle = await makeTerminal(shell, cwd, previous);
+      const handle = await makeTerminal(shell, cwd, previous, slot);
       if (register(handle, shell, cwd)) {
         select(handle.id);
         return handle.id;

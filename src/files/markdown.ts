@@ -95,9 +95,54 @@ function links(md: MD): void {
 
 let instance: MD | null = null;
 
-export function renderMarkdown(text: string): string {
+// No hace nada: señala hasta dónde se procesa el documento entero (los bloques y las referencias
+// `[x]: url`, que pueden estar al final). Lo de después va trozo a trozo.
+const splitHere = () => {};
+
+export interface MarkdownChunks {
+  // HTML de los bloques siguientes, hasta juntar unas `size` letras.
+  next(size: number): string;
+  readonly done: boolean;
+  // Línea de origen (desde 0) hasta la que ya se ha dado.
+  readonly line: number;
+}
+
+export function markdownChunks(text: string): MarkdownChunks {
   if (!instance) {
     instance = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists).use(links).use(sourceLines);
+    instance.core.ruler.before("inline", "kuro-split", splitHere);
   }
-  return instance.render(text);
+  const md = instance;
+  const env = {};
+  const rules = md.core.ruler.getRules("");
+  const split = rules.indexOf(splitHere);
+  const whole = new md.core.State(text, md, env);
+  for (const rule of rules.slice(0, split)) rule(whole);
+  const { tokens } = whole;
+  let at = 0;
+  let line = 0;
+
+  return {
+    get done() {
+      return at >= tokens.length;
+    },
+    get line() {
+      return line;
+    },
+    next(size) {
+      const from = at;
+      for (let n = 0, depth = 0; at < tokens.length && (n < size || depth > 0); at++) {
+        const t = tokens[at];
+        depth += t.nesting;
+        n += t.content.length;
+        if (t.map) line = Math.max(line, t.map[1]);
+      }
+      const part = new md.core.State(text, md, env);
+      part.tokens = tokens.slice(from, at);
+      for (const rule of rules.slice(split)) rule(part);
+      return md.renderer.render(part.tokens, md.options, env);
+    },
+  };
 }
+
+export const renderMarkdown = (text: string): string => markdownChunks(text).next(Infinity);

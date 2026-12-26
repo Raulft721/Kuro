@@ -82,3 +82,20 @@ describe("diffText", () => {
     expect(arr(m.added)).toEqual([3]);
   });
 });
+
+describe("diffText", () => {
+  it("apartar lo igual de los extremos no cambia el resultado", () => {
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const text = (max: number) => Array.from({ length: rnd(max) }, () => ["", "a", "b", "aa", "ab"][rnd(5)]).join("\n");
+    const long = "relleno igual\n".repeat(12000); // más que un bloque de comparación
+    for (let i = 0; i < 4000; i++) {
+      const [head, tail] = i % 100 ? [text(4), text(4)] : [long, long];
+      const a = head + text(5) + tail;
+      const b = head + text(5) + tail;
+      const fast = diffText(a, b);
+      const slow = diffLines(a.split("\n"), b.split("\n"));
+      for (const k of ["added", "changed", "deleted"] as const) expect(arr(fast[k]), JSON.stringify([i, k])).toEqual(arr(slow[k]));
+    }
+  });
+});

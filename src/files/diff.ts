@@ -75,8 +75,8 @@ function myers(a: string[], b: string[]): Op[] | null {
   return ops.reverse();
 }
 
-// Marcas de cambios de `oldLines` a `newLines`.
-export function diffLines(oldLines: string[], newLines: string[]): LineMarks {
+// Marcas de cambios de `oldLines` a `newLines`. `offset`: líneas iguales que ya se quitaron de delante.
+export function diffLines(oldLines: string[], newLines: string[], offset = 0): LineMarks {
   const marks: LineMarks = { added: new Set(), changed: new Set(), deleted: new Set() };
   let start = 0;
   const min = Math.min(oldLines.length, newLines.length);
@@ -94,7 +94,7 @@ export function diffLines(oldLines: string[], newLines: string[]): LineMarks {
   // Si hay demasiadas ediciones: el trozo entero cuenta como un único cambio.
   const ops = myers(a, b) ?? [...new Array<Op>(a.length).fill(DEL), ...new Array<Op>(b.length).fill(INS)];
 
-  let pos = start; // posición en el texto nuevo
+  let pos = offset + start; // posición en el texto nuevo
   let i = 0;
   while (i < ops.length) {
     if (ops[i] === EQ) {
@@ -118,9 +118,44 @@ export function diffLines(oldLines: string[], newLines: string[]): LineMarks {
   return marks;
 }
 
-// Atajo para textos con `\n`.
+const STEP = 64 * 1024;
+
+// Letras iguales al principio y al final. Por bloques: comparar trozos es mucho más rápido.
+function commonStart(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i + STEP <= n && a.slice(i, i + STEP) === b.slice(i, i + STEP)) i += STEP;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
+}
+function commonEnd(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  const cut = (s: string, i: number) => s.slice(s.length - i - STEP, s.length - i);
+  let i = 0;
+  while (i + STEP <= n && cut(a, i) === cut(b, i)) i += STEP;
+  while (i < n && a.charCodeAt(a.length - 1 - i) === b.charCodeAt(b.length - 1 - i)) i++;
+  return i;
+}
+
+// Lo mismo para textos con `\n`. Aparta lo igual del principio y del final sin partirlo en
+// líneas: con un archivo grande, al teclear solo se comparan las pocas que cambian.
 export function diffText(oldText: string, newText: string): LineMarks {
-  return diffLines(oldText.split("\n"), newText.split("\n"));
+  if (oldText === newText) return { added: new Set(), changed: new Set(), deleted: new Set() };
+  const same = commonStart(oldText, newText);
+  // Uno es el principio del otro: su última línea también puede ser igual. Sin atajo.
+  if (same === oldText.length || same === newText.length) return diffLines(oldText.split("\n"), newText.split("\n"));
+  const start = same ? newText.lastIndexOf("\n", same - 1) + 1 : 0;
+  let offset = 0;
+  for (let i = newText.indexOf("\n"); i >= 0 && i < start; i = newText.indexOf("\n", i + 1)) offset++;
+  let a = oldText.slice(start);
+  let b = newText.slice(start);
+  const end = commonEnd(a, b);
+  const cut = a.indexOf("\n", a.length - end); // el salto que va delante de las líneas iguales
+  if (end && cut >= 0) {
+    b = b.slice(0, b.length - (a.length - cut));
+    a = a.slice(0, cut);
+  }
+  return diffLines(a.split("\n"), b.split("\n"), offset);
 }
 
 export const hasMarks = (m: LineMarks): boolean => m.added.size + m.changed.size + m.deleted.size > 0;

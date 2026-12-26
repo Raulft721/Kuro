@@ -175,6 +175,13 @@ pub struct SessionTab {
     pub color: Option<String>,
 }
 
+/// Columnas y filas.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TermSize {
+    pub cols: u16,
+    pub rows: u16,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Session {
@@ -182,6 +189,9 @@ pub struct Session {
     pub tabs: Vec<SessionTab>,
     /// Posición de la pestaña activa en `tabs`.
     pub active: usize,
+    /// Tamaño de una terminal a pestaña completa: con él se lanzan al abrir Kuro.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<TermSize>,
 }
 
 /// Lee la sesión; un archivo que falta o está roto da una sesión vacía.
@@ -314,6 +324,7 @@ mod tests {
                 SessionTab { shell: ShellKind::Cmd, cwd: None, file: None, name: None, color: None },
             ],
             active: 1,
+            size: Some(TermSize { cols: 120, rows: 30 }),
         };
         save_session(&p, &s).unwrap();
         assert_eq!(load_session(&p), s);

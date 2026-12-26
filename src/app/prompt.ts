@@ -1,6 +1,7 @@
 // Cajitas del prompt (ruta, cambios de git, fase) y barra de Claude de la pestaña activa.
 // Se recalculan al cambiar de pestaña o carpeta, al acabar un comando y cuando cambian
-// archivos de la carpeta activa. Las peticiones seguidas se agrupan y se descartan las viejas.
+// archivos de la carpeta activa. Las peticiones seguidas se agrupan, y para una misma carpeta
+// solo hay una en marcha: si llega otra mientras tanto, se repite al acabar.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ClaudeTracker } from "../claude/claude";
@@ -23,13 +24,24 @@ export interface PromptOptions {
 export interface Prompt {
   // Pinta la franja con lo último calculado.
   render(): void;
+  // Al recuperar la sesión: enseña la franja con la carpeta que tendrá la pestaña activa.
+  reserve(cwd: string | null): void;
   // Vuelve a calcularla.
   refresh(): void;
 }
 
+// Un comando que acaba avisa dos veces seguidas (fin y carpeta): con esto basta para juntarlas.
+const GROUP_MS = 15;
+// Si se acaba de pedir (pasar deprisa por las pestañas), se espera más para no lanzar git de sobra.
+const BUSY_GROUP_MS = 60;
+const BUSY_WINDOW_MS = 300;
+
 export function createPrompt({ el, model, settings, claude, tabs, onChanges }: PromptOptions): Prompt {
   let timer: number | undefined;
   let lastSeq = 0;
+  let lastStart = -Infinity;
+  let running: string | null = null; // carpeta de la petición en marcha
+  let again = false; // ha cambiado algo desde que se pidió
   let watched: string | null = null;
   let lastCwd: string | null = null;
   let lastInfo: PromptInfo | null = null;
@@ -67,25 +79,34 @@ export function createPrompt({ el, model, settings, claude, tabs, onChanges }: P
 
   function refresh(): void {
     clearTimeout(timer);
-    timer = window.setTimeout(() => void update(), 60);
+    const recent = performance.now() - lastStart < BUSY_WINDOW_MS;
+    timer = window.setTimeout(() => void update(), recent ? BUSY_GROUP_MS : GROUP_MS);
   }
 
   async function update(): Promise<void> {
     const cwd = model.active?.cwd ?? null;
+    if (cwd !== null && cwd === running) {
+      again = true;
+      return;
+    }
     const seq = ++lastSeq;
+    running = cwd;
+    again = false;
     if (cwd === null) {
       lastCwd = null;
       lastInfo = null;
       render();
       return;
     }
+    lastStart = performance.now();
     let info: PromptInfo | null = null;
     try {
       info = await invoke<PromptInfo>("prompt_info", { cwd, withPhase: settings.config.phaseIndicator });
     } catch (e) {
       console.error("[kuro] prompt_info", e);
     }
-    if (seq !== lastSeq) return; // llegó otra petición más nueva
+    if (seq !== lastSeq) return; // ya se pidió la de otra carpeta
+    running = null;
     lastCwd = cwd;
     lastInfo = info;
     render();
@@ -95,8 +116,9 @@ export function createPrompt({ el, model, settings, claude, tabs, onChanges }: P
       watched = want;
       invoke("dir_watch", { cwd: want }).catch(() => {});
     }
+    if (again) void update();
   }
   void listen("kuro-dir-changed", () => refresh());
 
-  return { render, refresh };
+  return { render, reserve: (cwd) => renderPromptBar(el, cwd, null), refresh };
 }

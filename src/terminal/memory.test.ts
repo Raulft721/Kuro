@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { createTrimmer } from "./memory";
+import { COMMAND_WEIGHT, createTrimmer } from "./memory";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -16,10 +16,10 @@ test("con poca salida no se limpia", () => {
   expect(gc).not.toHaveBeenCalled();
 });
 
-test("tras una salida larga se limpia una sola vez, cuando la shell se calla", () => {
+test("tras varios comandos cortos se limpia una sola vez, cuando la shell se calla", () => {
   const { gc, note } = setup();
-  for (let i = 0; i < 50; i++) {
-    note(100_000);
+  for (let i = 0; i < 15; i++) {
+    note(COMMAND_WEIGHT);
     vi.advanceTimersByTime(100);
   }
   expect(gc).not.toHaveBeenCalled();
@@ -27,6 +27,27 @@ test("tras una salida larga se limpia una sola vez, cuando la shell se calla", (
   expect(gc).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(60_000);
   expect(gc).toHaveBeenCalledTimes(1);
+});
+
+test("si la shell no se calla se limpia por el camino, sin repetirlo demasiado", () => {
+  const { gc, note } = setup();
+  for (let i = 0; i < 100; i++) {
+    note(500_000);
+    vi.advanceTimersByTime(30);
+  }
+  // 3 segundos: como mucho una cada medio segundo.
+  expect(gc.mock.calls.length).toBeGreaterThanOrEqual(4);
+  expect(gc.mock.calls.length).toBeLessThanOrEqual(6);
+});
+
+test("teclear no limpia nunca", () => {
+  const { gc, note } = setup();
+  for (let i = 0; i < 2000; i++) {
+    note(60);
+    vi.advanceTimersByTime(80);
+  }
+  vi.advanceTimersByTime(60_000);
+  expect(gc).not.toHaveBeenCalled();
 });
 
 test("sin `gc` no hace nada", () => {

@@ -5,6 +5,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import { createSettler } from "./settle";
 import { needsResize, type TermSize } from "./size";
+import { resizeLikeConpty } from "./resize";
+import { attachRowReuse } from "./rowReuse";
 import { snapshot } from "./snapshot";
 import { attachShellIntegration } from "./shellIntegration";
 import { attachBlocks } from "./blockView";
@@ -15,7 +17,7 @@ import { closest, commandName, correctCommand, usage } from "./didYouMean";
 import type { ShellKind } from "../tabs/model";
 import { xtermTheme, type KuroConfig } from "../config/config";
 import { isCopy, isPaste, pasteLines, pasteNeedsWarning } from "./keys";
-import { noteOutput } from "./memory";
+import { COMMAND_WEIGHT, noteOutput } from "./memory";
 import { attachCursorBlink } from "./cursorBlink";
 import { confirmDialog } from "../tabs/confirm";
 import { parseOwnCommand, type OwnCommand } from "../files/paths";
@@ -23,6 +25,7 @@ import { parseOwnCommand, type OwnCommand } from "../files/paths";
 export interface TerminalHandle {
   id: number; // id de la terminal en Rust
   el: HTMLElement; // su contenedor (la cuadrícula le pone posición y tamaño)
+  readonly cwd: string | null; // la última carpeta que dijo la shell
   // Ajusta columnas y filas al hueco actual ya, sin esperar al ResizeObserver.
   fit(): void;
   show(): void;
@@ -47,7 +50,10 @@ export interface TerminalOptions {
   shell: ShellKind;
   cwd: string | null;
   previous?: string; // lo que tenía la pestaña que se reabre (`snapshot`)
+  slot?: number; // posición en la sesión que se recupera: Rust ya pudo lanzar su shell
   onCwd: (id: number, cwd: string) => void;
+  // Tamaño en columnas y filas, al crearla y cada vez que cambia.
+  onSize: (size: TermSize) => void;
   // Un comando acabó (marca D): hay que recalcular cambios y fase.
   onCommandDone: (id: number) => void;
   // Se ejecutó un comando (su texto).
@@ -90,6 +96,8 @@ export async function createTerminal(
     cursorBlink: true,
     allowProposedApi: true,
     scrollback: 5000,
+    // Al ganar altura, ConPTY repinta sin recuperar filas del historial: xterm tampoco debe.
+    windowsPty: { backend: "conpty" },
     theme: xtermTheme(opts.config.theme),
     // Enlaces que mandan los programas (OSC 8): igual que los detectados, sin el aviso de xterm.
     linkHandler: {
@@ -116,10 +124,12 @@ export async function createTerminal(
 
   // Se dibuja con el render DOM de xterm, sin GPU.
   const blink = attachCursorBlink(container);
+  const stopRowReuse = attachRowReuse(container);
 
   // Marcas de la integración de shell: dibujan los bloques y la carpeta (OSC 7) pone el
   // título de la pestaña. Cada comando acabado también va a la consola de depuración.
   let id: number | null = null;
+  let lastCwd: string | null = null;
   let promptShown!: () => void;
   const firstPrompt = new Promise<void>((r) => (promptShown = r));
   const links = attachLinks(term, opts.onOpenPath);
@@ -151,6 +161,7 @@ export async function createTerminal(
     (cwd) => {
       suggester.onCwd(cwd);
       links.onCwd(cwd);
+      lastCwd = cwd;
       if (id !== null) opts.onCwd(id, cwd);
     },
     (mark) => {
@@ -161,6 +172,7 @@ export async function createTerminal(
         promptShown();
         void refreshHistory();
       }
+      if (mark.kind === "D") noteOutput(COMMAND_WEIGHT);
       if (mark.kind === "D" && id !== null) opts.onCommandDone(id);
     },
     (command) => {
@@ -259,16 +271,20 @@ export async function createTerminal(
 
   // La salida de la shell llega por un canal de Tauri (más rápido que los eventos globales).
   // Lo corto llega como texto y lo largo como bytes UTF-8 (`pty_message` en Rust).
+  // Lo que llegue antes de saber el id y el tamaño de la shell espera: sus marcas necesitan el id.
   const output = new Channel<string | ArrayBuffer>();
-  output.onmessage = (data) => {
-    const chunk = typeof data === "string" ? data : new Uint8Array(data);
+  let waiting: (string | Uint8Array)[] | null = [];
+  const write = (chunk: string | Uint8Array) => {
     term.write(chunk);
     noteOutput(chunk.length);
   };
+  output.onmessage = (data) => {
+    const chunk = typeof data === "string" ? data : new Uint8Array(data);
+    waiting ? waiting.push(chunk) : write(chunk);
+  };
 
-  // La entrada se escucha antes de abrir la shell: al arrancar, ConPTY pregunta la
-  // posición del cursor y xterm responde por aquí; lo que llegue antes de tener id se
-  // guarda y se manda después.
+  // La entrada se escucha antes de abrir la shell: lo que llegue antes de tener id se guarda
+  // y se manda después.
   let early = "";
   term.onData((data) => {
     suggester.onInput(data);
@@ -280,13 +296,15 @@ export async function createTerminal(
     invoke("pty_write", { id, data }).catch(() => {});
   });
 
+  let opened: TermSize & { id: number };
   try {
-    id = await invoke<number>("pty_spawn", {
+    opened = await invoke<TermSize & { id: number }>("pty_spawn", {
       shell: opts.shell,
       cwd: opts.cwd,
       cols: size.cols,
       rows: size.rows,
       previous: opts.previous ?? null,
+      slot: opts.slot ?? null,
       output,
     });
   } catch (err) {
@@ -294,7 +312,18 @@ export async function createTerminal(
     container.remove();
     throw err;
   }
-  const ptyId = id;
+  const ptyId = (id = opened.id);
+  // Una shell lanzada al abrir Kuro pinta con el tamaño de la última vez: lo que ya escribió se
+  // dibuja con ese y, después, se ajustan las dos al de ahora.
+  const other = needsResize(size, opened);
+  if (other) {
+    size = { cols: opened.cols, rows: opened.rows };
+    term.resize(size.cols, size.rows);
+  }
+  waiting.forEach(write);
+  waiting = null;
+  opts.onSize(size);
+  if (other) term.write("", () => refit());
   if (early) invoke("pty_write", { id: ptyId, data: early }).catch(() => {});
 
   // Redimensionar por eventos (ResizeObserver), agrupando los de un arrastre. Al ocultar la
@@ -303,10 +332,11 @@ export async function createTerminal(
     if (!container.isConnected || container.offsetWidth === 0) return;
     // No se usa `fit.fit()`: vacía la pantalla antes de cambiar el tamaño.
     const want = fit.proposeDimensions();
-    if (want && needsResize({ cols: term.cols, rows: term.rows }, want)) term.resize(want.cols, want.rows);
+    if (want && needsResize({ cols: term.cols, rows: term.rows }, want)) resizeLikeConpty(term, want.cols, want.rows);
     const next = { cols: term.cols, rows: term.rows };
     if (needsResize(size, next)) {
       size = next;
+      opts.onSize(size);
       invoke("pty_resize", { id: ptyId, cols: next.cols, rows: next.rows }).catch(() => {});
     }
   }
@@ -330,6 +360,9 @@ export async function createTerminal(
   return {
     id: ptyId,
     el: container,
+    get cwd() {
+      return lastCwd;
+    },
     fit: refit,
     show() {
       container.classList.remove("hidden");
@@ -369,6 +402,7 @@ export async function createTerminal(
       observer.disconnect();
       settler.cancel();
       blink.dispose();
+      stopRowReuse();
       blocks.dispose();
       suggester.dispose();
       links.dispose();

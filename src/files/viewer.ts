@@ -3,13 +3,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { KuroConfig } from "../config/config";
 import { createAutosave } from "./autosave";
-import { blockElement, markRendered, paintGutterBars } from "./bars";
+import { blockElement } from "./bars";
 import { createFinder } from "./find";
 import { diffText, hasMarks, type LineMarks } from "./diff";
+import { countLines, createGutter } from "./gutter";
 import { dirName, fileKind, resolvePath } from "./paths";
+import { createRendered } from "./rendered";
+import { layoutOnce } from "./scrollbars";
 import { toggleTask } from "./tasks";
 import { serialize, sleep, watchFile } from "./watch";
-import { createRowMeter, gutterText, lineAtRow, rowStarts } from "./wrap";
 
 interface FileText {
   text: string;
@@ -66,7 +68,7 @@ export async function createFileView(
   const { id, path } = opts;
 
   const root = document.createElement("div");
-  root.className = "fileview";
+  root.className = "fileview hidden"; // hasta que se enseñe: así no se coloca dos veces
   root.tabIndex = -1;
 
   const rendered = document.createElement("div");
@@ -75,16 +77,16 @@ export async function createFileView(
 
   const rawBox = document.createElement("div");
   rawBox.className = "fv-raw";
-  const gutter = document.createElement("pre");
-  gutter.className = "fv-gutter";
-  gutter.setAttribute("aria-hidden", "true");
+  const column = document.createElement("pre");
+  column.className = "fv-gutter";
+  column.setAttribute("aria-hidden", "true");
   const area = document.createElement("textarea");
   area.className = "fv-area";
   area.spellcheck = false;
   area.wrap = "off";
   area.value = file.text;
   area.setSelectionRange(0, 0); // al poner el texto, el cursor se va al final y arrastra la vista
-  rawBox.append(gutter, area);
+  rawBox.append(column, area);
 
   const toggle = document.createElement("button");
   toggle.className = "fv-toggle";
@@ -115,49 +117,32 @@ export async function createFileView(
   let missing = false; // el archivo ya no está en el disco
   let shownDirty = false;
   let wrap = false;
-  let starts: number[] | null = null; // fila en la que empieza cada línea, si están partidas
   let mode: "rendered" | "raw" = markdown ? "rendered" : "raw";
-  let lines = 0;
+  let renderedTop = 0; // por dónde iba el renderizado al pasar a RAW
 
-  const meter = createRowMeter(area, rawBox);
-  const lineHeight = () => parseFloat(getComputedStyle(area).lineHeight) || 0;
-  const paintBars = () => paintGutterBars(gutter, marks, lineHeight(), starts);
-
-  let numbers = ""; // lo que hay pintado en la columna
-  const paintGutter = (force = false) => {
-    const text = area.value.split("\n");
-    const n = text.length;
-    if (n === lines && !force && !wrap) return;
-    if (n !== lines) gutter.style.minWidth = `${String(n).length + 1}ch`;
-    lines = n;
-    const rows = wrap ? meter.rows(text) : null;
-    starts = rows && rowStarts(rows);
-    const next = gutterText(rows ?? text.map(() => 1));
-    if (next !== numbers) gutter.textContent = numbers = next;
-    else if (!force) return;
-    paintBars();
-    gutter.scrollTop = area.scrollTop;
-  };
+  const gutter = createGutter(column, area, rawBox);
+  const view = createRendered(rendered, () => marks);
 
   // `Alt+Z`: partir las líneas largas. Se sigue viendo la misma línea arriba.
   const setWrap = (on: boolean) => {
     if (on === wrap) return;
     finder.clear(); // su marca iba con las líneas de antes
-    const lh = lineHeight();
-    const row = lh ? Math.round(area.scrollTop / lh) : 0;
-    const top = starts ? lineAtRow(starts, row) : row;
+    const top = gutter.lineAt(area.scrollTop);
     wrap = on;
+    gutter.setWrap(on);
     area.wrap = on ? "soft" : "off";
     root.classList.toggle("is-wrap", on);
-    paintGutter(true);
-    area.scrollTop = (starts ? starts[Math.min(top, starts.length - 1)] : top) * lh;
-    gutter.scrollTop = area.scrollTop;
+    if (mode !== "raw") return;
+    gutter.paint(true);
+    area.scrollTop = gutter.lineTop(top);
+    gutter.sync();
   };
 
   // Recalcula qué líneas cambiaron respecto a `base`.
   const refreshMarks = () => {
     const m = diffText(base, area.value);
     marks = hasMarks(m) ? m : null;
+    gutter.setMarks(marks);
   };
 
   const finder = createFinder({
@@ -165,14 +150,12 @@ export async function createFileView(
     rendered,
     area,
     box: rawBox,
-    lineTop: (line) => (starts?.[line] ?? line) * lineHeight(),
+    lineTop: (line) => gutter.lineTop(line),
   });
 
-  const renderNow = async () => {
+  const renderNow = () => {
     finder.clear(); // lo resaltado apuntaba al documento anterior
-    const { renderMarkdown } = await import("./markdown");
-    rendered.innerHTML = renderMarkdown(area.value);
-    markRendered(rendered, marks);
+    return view.render(area.value);
   };
 
   let marksTimer = 0;
@@ -180,27 +163,34 @@ export async function createFileView(
     clearTimeout(marksTimer);
     marksTimer = window.setTimeout(() => {
       refreshMarks();
-      paintBars();
+      gutter.paintBars();
     }, 150);
   };
 
   const setMode = async (next: "rendered" | "raw") => {
     finder.clear();
+    if (mode === "rendered" && next === "raw") {
+      renderedTop = rendered.scrollTop;
+      view.cancel(); // al volver se pinta otra vez
+    }
     mode = next;
+    gutter.setActive(next === "raw");
     clearTimeout(marksTimer);
     refreshMarks();
     if (next === "rendered") await renderNow();
     root.classList.toggle("is-raw", next === "raw");
     toggle.textContent = next === "raw" ? "Ver" : "RAW";
     toggle.title = next === "raw" ? "Ver renderizado" : "Editar el texto (RAW)";
-    paintGutter(true);
+    if (next === "raw") gutter.paint(true);
+    else if (renderedTop) view.scrollTo(renderedTop);
     focus();
   };
 
   const focus = () => (mode === "raw" ? area.focus() : rendered.focus());
 
-  const goTo = (line: number, column: number | null) => {
+  const goTo = (line: number, col: number | null) => {
     if (mode === "rendered") {
+      view.finish();
       const el = blockElement(rendered, line - 1);
       if (!el) return;
       el.scrollIntoView({ block: "center" });
@@ -209,14 +199,17 @@ export async function createFileView(
       el.classList.add("fv-target");
       return;
     }
-    const rows = area.value.split("\n");
-    const i = Math.min(Math.max(line, 1), rows.length) - 1;
-    const start = rows.slice(0, i).reduce((n, r) => n + r.length + 1, 0);
-    const at = start + Math.min(Math.max((column ?? 1) - 1, 0), rows[i].length);
+    const text = area.value;
+    const i = Math.min(Math.max(line, 1), countLines(text)) - 1;
+    let start = 0;
+    for (let n = 0; n < i; n++) start = text.indexOf("\n", start) + 1;
+    const next = text.indexOf("\n", start);
+    const length = (next < 0 ? text.length : next) - start;
+    const at = start + Math.min(Math.max((col ?? 1) - 1, 0), length);
     area.focus();
     area.setSelectionRange(at, at);
-    area.scrollTop = Math.max((starts?.[i] ?? i) * lineHeight() - area.clientHeight / 2, 0);
-    gutter.scrollTop = area.scrollTop;
+    area.scrollTop = Math.max(gutter.lineTop(i) - area.clientHeight / 2, 0);
+    gutter.sync();
   };
 
   const isDirty = () => area.value !== saved;
@@ -281,7 +274,8 @@ export async function createFileView(
   const applyDisk = async (text: string) => {
     const top = area.scrollTop;
     const left = area.scrollLeft;
-    const renderedTop = rendered.scrollTop;
+    const shown = rendered.clientHeight > 0;
+    const docTop = rendered.scrollTop;
     const caret = Math.min(area.selectionStart, text.length);
     area.value = text;
     saved = text;
@@ -289,12 +283,16 @@ export async function createFileView(
     banner.classList.add("hidden");
     area.setSelectionRange(caret, caret);
     refreshMarks();
-    paintGutter(true);
-    if (mode === "rendered") await renderNow();
+    gutter.paint(true);
+    if (mode === "rendered") {
+      await renderNow();
+      // Escondida, su scroll lo recuerda el navegador: tiene que estar entero al enseñarla.
+      shown ? view.scrollTo(docTop) : view.finish();
+      return setDirty();
+    }
     area.scrollTop = top;
     area.scrollLeft = left;
-    gutter.scrollTop = top;
-    rendered.scrollTop = renderedTop;
+    gutter.sync();
     setDirty();
   };
 
@@ -367,30 +365,27 @@ export async function createFileView(
     root.style.setProperty("--fv-fg", config.theme.foreground);
     root.style.setProperty("--fv-selection", config.theme.selection);
     setWrap(config.wordWrap);
-    if (lines) paintGutter(true); // otra letra: otras filas
+    gutter.fontChanged();
+    gutter.paint(true); // otra letra: otras filas
   };
   applyConfig(opts.config);
 
   area.addEventListener("input", () => {
     finder.clear();
-    paintGutter();
+    gutter.paint();
     setDirty();
     scheduleMarks();
     if (opts.autosave) autosave.touch();
   });
   area.addEventListener("blur", () => void flush());
   // Otro ancho parte las líneas por otro sitio (y al enseñar la pestaña ya se puede medir).
-  let width = 0;
   const resized = new ResizeObserver(() => {
-    if (!wrap || area.clientWidth === width) return;
-    width = area.clientWidth;
+    if (mode === "raw") gutter.sync();
+    if (!wrap || !area.clientWidth || area.clientWidth === gutter.width) return;
     finder.clear();
-    if (width) paintGutter(true);
+    gutter.paint(true);
   });
   resized.observe(area);
-  area.addEventListener("scroll", () => {
-    gutter.scrollTop = area.scrollTop;
-  });
   area.addEventListener("keydown", (e) => {
     // Tab escribe espacios en vez de sacar el foco del editor.
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
@@ -418,7 +413,7 @@ export async function createFileView(
     area.setRangeText(change.mark, change.at, change.at + 1);
     refreshMarks();
     const top = rendered.scrollTop;
-    void renderNow().then(() => (rendered.scrollTop = top));
+    void renderNow().then(() => view.scrollTo(top));
     setDirty();
     void flush();
   });
@@ -435,8 +430,18 @@ export async function createFileView(
   });
   rendered.addEventListener("pointerdown", () => rendered.focus({ preventScroll: true }));
 
+  // Teclas que cuentan con el documento entero.
+  rendered.addEventListener("keydown", (e) => {
+    if (e.key !== "End" && !(e.ctrlKey && e.key.toLowerCase() === "a")) return;
+    if (!view.finish() || e.key !== "End") return;
+    e.preventDefault(); // el navegador iría al final de antes
+    rendered.scrollTop = rendered.scrollHeight;
+  });
+
+  const letters = () => area.value.length;
+  const loose = [layoutOnce(area, "overflow", letters), layoutOnce(rendered, "overflowY", letters)];
+
   await setMode(mode);
-  root.classList.add("hidden");
 
   return {
     id,
@@ -444,7 +449,10 @@ export async function createFileView(
     el: root,
     show: () => root.classList.remove("hidden"),
     hide: () => root.classList.add("hidden"),
-    find: (text, backwards) => finder.find(text, backwards),
+    find: (text, backwards) => {
+      if (mode === "rendered") view.finish();
+      return finder.find(text, backwards);
+    },
     clearFind: () => finder.clear(),
     focus,
     applyConfig,
@@ -453,7 +461,9 @@ export async function createFileView(
     flush,
     dispose: () => {
       autosave.cancel();
+      view.cancel();
       resized.disconnect();
+      loose.forEach((stop) => stop());
       clearTimeout(marksTimer);
       unwatch();
       root.remove();
