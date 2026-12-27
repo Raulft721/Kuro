@@ -4,11 +4,17 @@
 
 <p align="center"><b>Español</b> · <a href="README.en.md">English</a></p>
 
-Terminal ligera para Windows 11, hecha con Tauri 2, Rust y TypeScript.
+**La terminal para Windows 11 que te avisa cuando Claude Code termina o necesita tu permiso.**
 
-*A lightweight terminal for Windows 11. The interface is in Spanish; [read this page in English](README.en.md).*
+Trabaja en otra pestaña mientras tanto: la de Claude cambia de color y salta un aviso de Windows. También sirve como terminal de diario sin Claude Code. Ligera, hecha con Tauri 2, Rust y TypeScript.
+
+*A lightweight Windows 11 terminal that tells you when Claude Code finishes or needs your permission. The interface is in Spanish; [read this page in English](README.en.md).*
 
 > **Beta.** Funciona, pero puede tener fallos. La interfaz está solo en español.
+
+![La pestaña de Claude pasa de trabajando a ámbar cuando pide permiso y a verde cuando termina](capturas/demo.gif)
+
+*Demostración con una sesión de Claude Code simulada; los estados de la pestaña son los de Kuro.*
 
 ![Bloques por comando](capturas/terminal.webp)
 
@@ -16,6 +22,7 @@ Terminal ligera para Windows 11, hecha con Tauri 2, Rust y TypeScript.
 
 ## Qué tiene
 
+- **Integración con Claude Code** (opcional): estado en la pestaña y avisos de Windows cuando termina o necesita tu permiso.
 - **Pestañas numeradas** a las que puedes poner nombre y color, reordenar y reabrir. La sesión se recupera al abrir.
 - **Cuadrícula** con terminales y archivos a la vez.
 - **Bloques por comando**: si uno falla, sale la primera línea del error en rojo y el resto con un clic. Se puede copiar el comando, copiar la salida o repetirlo.
@@ -23,7 +30,6 @@ Terminal ligera para Windows 11, hecha con Tauri 2, Rust y TypeScript.
 - **Visor de archivos** (`ver <archivo>`): Markdown renderizado o en RAW, código, imágenes y PDF. Se recarga cuando el archivo cambia y marca las líneas cambiadas.
 - **Cambios de git** junto al prompt, con un panel de diferencias.
 - **Rutas y enlaces** en los que se puede pulsar.
-- **Integración con Claude Code** (opcional): estado en la pestaña y avisos de Windows cuando termina o necesita tu permiso.
 - **Paleta de comandos** (`Ctrl+Shift+P`).
 
 Funciona con Windows PowerShell 5.1 y cmd. PowerShell 7 aparece si está instalado, pero las sugerencias no se han probado con él.
@@ -87,4 +93,4 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Licencia
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [Política de privacidad](PRIVACIDAD.md)

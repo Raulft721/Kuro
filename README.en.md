@@ -4,9 +4,15 @@
 
 <p align="center"><a href="README.md">Español</a> · <b>English</b></p>
 
-A lightweight terminal for Windows 11, built with Tauri 2, Rust and TypeScript.
+**The Windows 11 terminal that tells you when Claude Code finishes or needs your permission.**
+
+Keep working in another tab: Claude's tab changes color and you get a Windows notification. It is also an everyday terminal without Claude Code. Lightweight, built with Tauri 2, Rust and TypeScript.
 
 > **Beta.** It works, but expect rough edges. The interface is in Spanish only.
+
+![Claude's tab goes from working to amber when it asks for permission, and to green when it finishes](capturas/demo.gif)
+
+*Demo with a simulated Claude Code session; the tab states are Kuro's own.*
 
 ![Command blocks](capturas/terminal.webp)
 
@@ -14,6 +20,7 @@ A lightweight terminal for Windows 11, built with Tauri 2, Rust and TypeScript.
 
 ## Features
 
+- **Claude Code integration** (optional): tab status, and Windows notifications when it finishes or needs your permission.
 - **Numbered tabs** you can rename, color, reorder and reopen. The session is restored on startup.
 - **Grid view** with terminals and files side by side.
 - **Command blocks**: failed commands show the first line of the error in red, with the details one click away. Copy the command, copy the output or run it again.
@@ -21,7 +28,6 @@ A lightweight terminal for Windows 11, built with Tauri 2, Rust and TypeScript.
 - **File viewer** (`ver <file>`): rendered or raw Markdown, code, images and PDF. It reloads when the file changes and marks the changed lines.
 - **Git changes** next to the prompt, with a diff panel.
 - **Clickable paths and URLs**.
-- **Claude Code integration** (optional): tab status, and Windows notifications when it finishes or needs your permission.
 - **Command palette** (`Ctrl+Shift+P`).
 
 It supports Windows PowerShell 5.1 and cmd. PowerShell 7 is offered if installed, but suggestions have not been tested with it.
@@ -85,4 +91,4 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [Privacy policy (in Spanish)](PRIVACIDAD.md)
