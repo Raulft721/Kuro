@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "kuro"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "portable-pty",
  "serde",
@@ -1536,6 +1536,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tokio",
+ "webview2-com",
  "windows",
 ]
 

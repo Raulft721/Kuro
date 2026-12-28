@@ -140,3 +140,16 @@ export function mimeType(path: string): string {
   const ext = /\.([^.\\]+)$/.exec(path)?.[1].toLowerCase() ?? "";
   return ext === "pdf" ? "application/pdf" : (IMAGE_TYPES[ext] ?? "application/octet-stream");
 }
+
+// Rutas listas para escribirlas en una terminal, separadas por espacios. Entre comillas si llevan
+// algo que la shell no tomaría tal cual. PowerShell sustituye `$` y `` ` `` dentro de las dobles
+// y toma las tipográficas por comillas: ahí van en simples.
+export function quotePaths(paths: string[], powershell: boolean): string {
+  return paths
+    .map((p) => {
+      if (/^[\p{L}\p{M}\p{N}\\/:._~-]+$/u.test(p)) return p;
+      if (powershell && /[$`“”„]/.test(p)) return `'${p.replace(/['‘’‚‛]/g, "$&$&")}'`;
+      return `"${p}"`;
+    })
+    .join(" ");
+}

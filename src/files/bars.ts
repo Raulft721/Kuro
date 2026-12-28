@@ -65,7 +65,10 @@ export function markRendered(root: HTMLElement, marks: LineMarks | null): void {
   if (!marks) return;
   const tree = buildTree(root);
   if (!tree.length) return;
-  const mark = (el: HTMLElement, cls: string) => {
+  const mark = (block: HTMLElement, cls: string) => {
+    // En una fila, la barra (`::before`) contaría como una celda más y correría las demás
+    // a la derecha; y la tabla recorta la suya. Va dentro de la primera celda.
+    const el = (block.matches("table, thead, tbody, tr") && block.querySelector<HTMLElement>("th, td")) || block;
     el.classList.add(cls);
     el.style.setProperty("--chg-in", `${indent(el, root)}px`);
   };
@@ -92,8 +95,6 @@ export function markRendered(root: HTMLElement, marks: LineMarks | null): void {
 function indent(el: HTMLElement, root: HTMLElement): number {
   let sum = 0;
   for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
-    // Una tabla recorta lo que se sale de ella: su barra se queda dentro.
-    if (p.tagName === "TABLE") return 0;
     const s = getComputedStyle(p);
     for (const v of [s.paddingLeft, s.marginLeft, s.borderLeftWidth]) sum += parseFloat(v) || 0;
   }

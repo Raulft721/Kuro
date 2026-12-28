@@ -59,6 +59,11 @@ export function createTabs({ host, model, settings, session, claude, bar, prompt
     cell,
     claudeState: (id) => claude.stateOf(id),
     onRemove: (id) => removeFromGrid(id),
+    onClose: (id) => void closeTab(id, true),
+    onSwap: (from, to) => {
+      model.swap(from, to);
+      select(from);
+    },
   });
 
   // Enseña la pestaña `id` y esconde las demás (sin destruirlas). En la cuadrícula siguen a la

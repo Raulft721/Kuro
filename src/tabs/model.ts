@@ -86,6 +86,13 @@ export class TabsModel {
     this.tabs.splice(target, 0, tab);
   }
 
+  // Intercambia dos pestañas; las demás se quedan donde están.
+  swap(a: number, b: number): void {
+    const [i, j] = [a, b].map((id) => this.tabs.findIndex((t) => t.id === id));
+    if (i < 0 || j < 0) return;
+    [this.tabs[i], this.tabs[j]] = [this.tabs[j], this.tabs[i]];
+  }
+
   // Pasa a la siguiente (o anterior) dando la vuelta, saltando las que no cumplan `allowed`;
   // devuelve la activa.
   cycle(step: 1 | -1, allowed: (id: number) => boolean = () => true): Tab | null {

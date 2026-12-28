@@ -1,6 +1,6 @@
 // Franja bajo las terminales: ruta, cambios de git y fase de la pestaña activa. Si hay Claude
-// en la pestaña, también su estado y los botones ▶ Probar y ver PROGRESS, y la fase pasa a la
-// derecha. Solo manda lo que ya calculó Rust; lo que no aplica no sale.
+// en la pestaña, también su estado y los botones ▶ Probar, ver PROGRESS, ver fase y remote control, y la fase
+// pasa a la derecha. Solo manda lo que ya calculó Rust; lo que no aplica no sale.
 import type { ClaudeState } from "../claude/state";
 
 export interface Changes {
@@ -12,6 +12,7 @@ export interface Phase {
   current: number;
   total: number;
   name: string;
+  file: string; // su archivo de `docs/plan/`
 }
 export interface PromptInfo {
   changes: Changes | null;
@@ -27,14 +28,20 @@ export interface ClaudeBar {
   state: ClaudeState;
   onProbar: () => void;
   onProgress: () => void;
+  onPhase: () => void;
+  onRemote: () => void;
+  // ¿Se le puede escribir ahora? Si no, el botón de remote control sale apagado.
+  canWrite: boolean;
 }
 
 // Botones de la barra de Claude que aplican en esa carpeta (sin CLAUDE.md no hay ▶ Probar;
-// sin PROGRESS.md no hay ver PROGRESS).
-export function claudeButtons(info: PromptInfo | null): ("probar" | "progress")[] {
-  const out: ("probar" | "progress")[] = [];
+// sin PROGRESS.md no hay ver PROGRESS; sin fase, no hay ver fase).
+type ClaudeButton = "probar" | "progress" | "phase";
+export function claudeButtons(info: PromptInfo | null): ClaudeButton[] {
+  const out: ClaudeButton[] = [];
   if (info?.launch) out.push("probar");
   if (info?.hasProgress) out.push("progress");
+  if (info?.phase) out.push("phase");
   return out;
 }
 
@@ -73,7 +80,7 @@ function chip(className: string, text: string, title?: string): HTMLElement {
   return el;
 }
 
-function button(text: string, title: string, onClick: () => void): HTMLElement {
+function button(text: string, title: string, onClick: () => void): HTMLButtonElement {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "chip chip-button";
@@ -115,8 +122,16 @@ export function renderPromptBar(el: HTMLElement, cwd: string | null, info: Promp
     el.append(st);
     for (const b of claudeButtons(info)) {
       if (b === "probar") el.append(button("▶ Probar", `Ejecutar «${info!.launch}» en una pestaña nueva`, claude.onProbar));
+      else if (b === "phase") el.append(button("ver fase", `Abrir ${info!.phase!.file}`, claude.onPhase));
       else el.append(button("ver PROGRESS", "Abrir PROGRESS.md", claude.onProgress));
     }
+    const remote = button(
+      "remote control",
+      claude.canWrite ? "Escribir /remote-control en Claude" : "Solo cuando Claude espera un mensaje (hace falta el hook de Kuro)",
+      claude.onRemote,
+    );
+    remote.disabled = !claude.canWrite;
+    el.append(remote);
     const spacer = document.createElement("span");
     spacer.className = "spacer";
     el.append(spacer);

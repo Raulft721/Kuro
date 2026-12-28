@@ -6,8 +6,10 @@ import "@xterm/xterm/css/xterm.css";
 import { createSettler } from "./settle";
 import { needsResize, type TermSize } from "./size";
 import { resizeLikeConpty } from "./resize";
+import { attachEmojiWidth } from "./unicode";
 import { attachRowReuse } from "./rowReuse";
 import { snapshot } from "./snapshot";
+import { createPromptSync } from "./promptSync";
 import { attachShellIntegration } from "./shellIntegration";
 import { attachBlocks } from "./blockView";
 import { attachSuggest } from "./suggestView";
@@ -40,6 +42,8 @@ export interface TerminalHandle {
   run(text: string): Promise<void>;
   // Igual, pero sin el Enter: queda escrito para que el usuario decida.
   prefill(text: string): Promise<void>;
+  // Escribe `text` como si se pegara, sin confirmar.
+  paste(text: string): void;
   // Lo último que se ve en ella, para enseñarlo si se reabre la pestaña.
   snapshot(): string | undefined;
   // Cierra la shell y quita la terminal de la pantalla.
@@ -116,6 +120,7 @@ export async function createTerminal(
       },
     },
   });
+  attachEmojiWidth(term);
   const fit = new FitAddon();
   term.loadAddon(fit);
   const search = new SearchAddon();
@@ -154,6 +159,7 @@ export async function createTerminal(
     run: runFix,
   });
   const suggester = attachSuggest(term, container, opts.shell);
+  const sync = createPromptSync(opts.shell !== "cmd");
   let prompted = false; // ya ha salido algún prompt
   attachShellIntegration(
     term,
@@ -167,6 +173,7 @@ export async function createTerminal(
     (mark) => {
       blocks.onMark(mark);
       suggester.onMark(mark);
+      sync.onMark(mark);
       if (mark.kind === "B") {
         prompted = true;
         promptShown();
@@ -293,7 +300,7 @@ export async function createTerminal(
       early += data;
       return;
     }
-    invoke("pty_write", { id, data }).catch(() => {});
+    invoke("pty_write", { id, data: sync.input(data) }).catch(() => {});
   });
 
   let opened: TermSize & { id: number };
@@ -337,6 +344,7 @@ export async function createTerminal(
     if (needsResize(size, next)) {
       size = next;
       opts.onSize(size);
+      sync.onResize();
       invoke("pty_resize", { id: ptyId, cols: next.cols, rows: next.rows }).catch(() => {});
     }
   }
@@ -354,7 +362,7 @@ export async function createTerminal(
 
   async function writeAtPrompt(data: string): Promise<void> {
     await Promise.race([firstPrompt, new Promise((r) => setTimeout(r, 5000))]);
-    await invoke("pty_write", { id: ptyId, data }).catch(() => {});
+    await invoke("pty_write", { id: ptyId, data: sync.input(data) }).catch(() => {});
   }
 
   return {
@@ -397,6 +405,7 @@ export async function createTerminal(
     },
     run: (text) => writeAtPrompt(text + "\r"),
     prefill: (text) => writeAtPrompt(text),
+    paste: (text) => term.paste(text),
     snapshot: () => snapshot(term),
     dispose() {
       observer.disconnect();

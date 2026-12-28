@@ -1,6 +1,6 @@
 [package]
 name = "kuro"
-version = "0.2.4"
+version = "0.3.0"
 description = "Terminal ligera para Windows"
 license = "MIT"
 edition = "2021"
@@ -22,6 +22,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["net", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
+# Teclas con el foco dentro de un PDF (`pdfkeys.rs`). La misma versión que ya trae Tauri.
+webview2-com = "0.39"
 # Notificaciones nativas con clic. El crate ya viene con Tauri; solo se activan partes.
 windows = { version = "0.62", features = [
   "Data_Xml_Dom",
@@ -34,6 +36,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Shell",
+  "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
 [profile.release]

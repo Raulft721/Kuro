@@ -33,6 +33,20 @@
   border-color: var(--accent);
   color: var(--fg);
 }
+/* La celda que se arrastra y aquella sobre la que va a caer */
+#terminals.moving {
+  cursor: grabbing;
+}
+.grid-head.dragging {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+.grid-head.drop {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
 .grid-head span {
   height: 21px;
   line-height: 21px;
@@ -59,7 +73,8 @@
   margin: 6px 8px 0 0;
   border-radius: 50%;
 }
-.grid-head .remove {
+.grid-head .remove,
+.grid-head .close {
   flex: none;
   width: 22px;
   height: 20px;
@@ -75,6 +90,13 @@
 }
 .grid-head .remove:hover {
   background: #ffffff1a;
+}
+.grid-head .close {
+  margin-left: 6px;
+}
+.grid-head .close:hover {
+  background: #e5484d;
+  color: #fff;
 }
 .grid-head[data-claude="working"] .claude,
 .grid-head[data-claude="waiting"] .claude,

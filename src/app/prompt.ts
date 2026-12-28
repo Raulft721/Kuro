@@ -35,6 +35,8 @@ const GROUP_MS = 15;
 // Si se acaba de pedir (pasar deprisa por las pestañas), se espera más para no lanzar git de sobra.
 const BUSY_GROUP_MS = 60;
 const BUSY_WINDOW_MS = 300;
+// Entre escribirle un comando a Claude y el `Enter`.
+const ENTER_MS = 150;
 
 export function createPrompt({ el, model, settings, claude, tabs, onChanges }: PromptOptions): Prompt {
   let timer: number | undefined;
@@ -42,6 +44,7 @@ export function createPrompt({ el, model, settings, claude, tabs, onChanges }: P
   let lastStart = -Infinity;
   let running: string | null = null; // carpeta de la petición en marcha
   let again = false; // ha cambiado algo desde que se pidió
+  let sending = false; // se está escribiendo `/remote-control`
   let watched: string | null = null;
   let lastCwd: string | null = null;
   let lastInfo: PromptInfo | null = null;
@@ -55,7 +58,16 @@ export function createPrompt({ el, model, settings, claude, tabs, onChanges }: P
       el,
       cwd,
       cwd !== null && cwd === lastCwd ? lastInfo : null,
-      state === "none" ? null : { state, onProbar: () => void probarInNewTab(), onProgress: () => void openProgress() },
+      id === null || state === "none"
+        ? null
+        : {
+            state,
+            canWrite: claude.canWrite(id),
+            onProbar: () => void probarInNewTab(),
+            onProgress: () => void openFromCwd("PROGRESS.md"),
+            onPhase: () => void (lastInfo?.phase && openFromCwd(`docs/plan/${lastInfo.phase.file}`)),
+            onRemote: () => void remoteControl(id),
+          },
       () => cwd !== null && onChanges(cwd),
     );
   }
@@ -70,11 +82,27 @@ export function createPrompt({ el, model, settings, claude, tabs, onChanges }: P
     if (id !== null) await tabs().terms.get(id)?.run("probar");
   }
 
-  // ver PROGRESS: abre su pestaña o va a ella si ya está.
-  async function openProgress(): Promise<void> {
+  // ver PROGRESS y ver fase: abre su pestaña o va a ella si ya está.
+  async function openFromCwd(file: string): Promise<void> {
     const cwd = model.active?.cwd ?? null;
-    const path = cwd ? resolvePath(cwd, "PROGRESS.md") : null;
+    const path = cwd ? resolvePath(cwd, file) : null;
     if (path) await tabs().openFile(path);
+  }
+
+  // remote control: escribe el comando en el Claude de esa pestaña.
+  async function remoteControl(id: number): Promise<void> {
+    if (sending || !claude.canWrite(id)) return;
+    const term = tabs().terms.get(id);
+    if (!term) return;
+    sending = true;
+    try {
+      await term.prefill("/remote-control");
+      // El `Enter` va aparte: Claude toma por texto pegado lo que le llega de golpe.
+      await new Promise((r) => setTimeout(r, ENTER_MS));
+      if (claude.canWrite(id)) await term.run("");
+    } finally {
+      sending = false;
+    }
   }
 
   function refresh(): void {

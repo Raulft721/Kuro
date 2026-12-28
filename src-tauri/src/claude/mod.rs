@@ -12,6 +12,14 @@ use serde_json::{json, Map, Value};
 /// Eventos de Claude Code que escucha Kuro.
 pub const EVENTS: [&str; 5] = ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "SessionEnd"];
 
+/// Los añadidos en la 0.3.0: tras aceptar un permiso, el primer aviso es el del final de la
+/// herramienta. Llegan con cada una, así que van con `async` para que Claude no espere.
+pub const TOOL_EVENTS: [&str; 2] = ["PostToolUse", "PostToolUseFailure"];
+
+fn all_events() -> impl Iterator<Item = &'static str> {
+    EVENTS.into_iter().chain(TOOL_EVENTS)
+}
+
 /// Carpeta de configuración de Claude Code (`CLAUDE_CONFIG_DIR` o `~/.claude`).
 pub fn claude_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
@@ -63,27 +71,33 @@ fn kuro_commands<'a>(settings: &'a mut Value, event: &str) -> Vec<&'a mut Value>
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// Están los cinco eventos.
+    /// Están los cinco eventos básicos.
     pub installed: bool,
-    /// Y todos apuntan a este `kuro.exe`.
+    /// Los de Kuro que haya apuntan todos a este `kuro.exe`.
     pub current: bool,
+    /// Están también los de las herramientas (los hooks anteriores a la 0.3.0 no los tienen).
+    pub complete: bool,
 }
 
 pub fn status(settings: &Value, exe: &Path) -> Status {
     let mut s = settings.clone();
     let mut installed = true;
     let mut current = true;
-    for ev in EVENTS {
+    let mut complete = true;
+    for ev in all_events() {
         let want = hook_command(exe, ev);
         let found = kuro_commands(&mut s, ev);
         if found.is_empty() {
-            installed = false;
-            current = false;
+            complete = false;
+            if EVENTS.contains(&ev) {
+                installed = false;
+                current = false;
+            }
         } else if found.iter().any(|h| h["command"].as_str() != Some(want.as_str())) {
             current = false;
         }
     }
-    Status { installed, current }
+    Status { installed, current, complete }
 }
 
 /// ¿Sigue existiendo algún `kuro.exe` de los que apunta el hook?
@@ -106,7 +120,7 @@ pub fn add_hooks(settings: &mut Value, exe: &Path) -> Result<bool, String> {
     let root = settings.as_object().ok_or("settings.json no es un objeto")?;
     if let Some(h) = root.get("hooks") {
         let h = h.as_object().ok_or("«hooks» de settings.json no es un objeto")?;
-        for ev in EVENTS {
+        for ev in all_events() {
             if h.get(ev).is_some_and(|g| !g.is_array()) {
                 return Err(format!("«hooks.{ev}» de settings.json no es una lista"));
             }
@@ -119,27 +133,37 @@ pub fn add_hooks(settings: &mut Value, exe: &Path) -> Result<bool, String> {
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .unwrap();
-    let mut changed = false;
-    for ev in EVENTS {
+    for ev in all_events() {
         hooks.entry(ev).or_insert_with(|| Value::Array(Vec::new()));
     }
-    for ev in EVENTS {
+    let mut changed = update_paths(settings, exe);
+    for ev in all_events() {
+        if !kuro_commands(settings, ev).is_empty() {
+            continue;
+        }
+        let mut hook = json!({ "type": "command", "command": hook_command(exe, ev), "timeout": 5 });
+        if TOOL_EVENTS.contains(&ev) {
+            hook["async"] = Value::Bool(true);
+        }
+        settings["hooks"][ev].as_array_mut().unwrap().push(json!({ "hooks": [hook] }));
+        changed = true;
+    }
+    Ok(changed)
+}
+
+/// Pone la ruta de `exe` en las entradas de Kuro que ya estén, sin añadir ninguna.
+pub fn update_paths(settings: &mut Value, exe: &Path) -> bool {
+    let mut changed = false;
+    for ev in all_events() {
         let cmd = hook_command(exe, ev);
-        let mut mine = kuro_commands(settings, ev);
-        if mine.is_empty() {
-            let group = json!({ "hooks": [{ "type": "command", "command": cmd, "timeout": 5 }] });
-            settings["hooks"][ev].as_array_mut().unwrap().push(group);
-            changed = true;
-        } else {
-            for h in mine.iter_mut() {
-                if h["command"].as_str() != Some(cmd.as_str()) {
-                    h["command"] = Value::String(cmd.clone());
-                    changed = true;
-                }
+        for h in kuro_commands(settings, ev) {
+            if h["command"].as_str() != Some(cmd.as_str()) {
+                h["command"] = Value::String(cmd.clone());
+                changed = true;
             }
         }
     }
-    Ok(changed)
+    changed
 }
 
 /// Quita las entradas de Kuro (y lo que quede vacío por ello). Devuelve si cambió algo.
@@ -148,7 +172,7 @@ pub fn remove_hooks(settings: &mut Value) -> bool {
         return false;
     };
     let mut changed = false;
-    for ev in EVENTS {
+    for ev in all_events() {
         let Some(groups) = hooks.get_mut(ev).and_then(Value::as_array_mut) else { continue };
         for g in groups.iter_mut() {
             if let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) {
@@ -217,6 +241,17 @@ fn write_settings(path: &Path, settings: &Value) -> Result<(), String> {
 pub fn install(path: &Path, exe: &Path) -> Result<Option<PathBuf>, String> {
     let mut settings = read_settings(path)?;
     if !add_hooks(&mut settings, exe)? {
+        return Ok(None);
+    }
+    let bak = backup(path)?;
+    write_settings(path, &settings)?;
+    Ok(bak)
+}
+
+/// Pone al día la ruta de un hook ya aceptado (con copia de seguridad), sin añadir eventos.
+pub fn repath(path: &Path, exe: &Path) -> Result<Option<PathBuf>, String> {
+    let mut settings = read_settings(path)?;
+    if !update_paths(&mut settings, exe) {
         return Ok(None);
     }
     let bak = backup(path)?;
@@ -307,13 +342,16 @@ mod tests {
     }
 
     #[test]
-    fn en_un_archivo_vacio_pone_los_cinco() {
+    fn en_un_archivo_vacio_los_pone_todos() {
         let mut s = json!({});
         assert!(add_hooks(&mut s, &exe()).unwrap());
-        for ev in EVENTS {
-            assert_eq!(s["hooks"][ev][0]["hooks"][0]["command"], hook_command(&exe(), ev));
+        for ev in all_events() {
+            let h = &s["hooks"][ev][0]["hooks"][0];
+            assert_eq!(h["command"], hook_command(&exe(), ev));
+            // Los de cada herramienta no hacen esperar a Claude.
+            assert_eq!(h["async"] == json!(true), TOOL_EVENTS.contains(&ev), "{ev}");
         }
-        assert_eq!(status(&s, &exe()), Status { installed: true, current: true });
+        assert_eq!(status(&s, &exe()), Status { installed: true, current: true, complete: true });
         // Repetir no cambia nada.
         assert!(!add_hooks(&mut s, &exe()).unwrap());
     }
@@ -345,13 +383,29 @@ mod tests {
     }
 
     #[test]
+    fn el_hook_antiguo_sigue_valiendo_y_solo_se_amplia_al_instalar() {
+        let mut s = json!({});
+        add_hooks(&mut s, Path::new(r"C:\Viejo\kuro.exe")).unwrap();
+        for ev in TOOL_EVENTS {
+            s["hooks"].as_object_mut().unwrap().remove(ev);
+        }
+        assert_eq!(status(&s, &exe()), Status { installed: true, current: false, complete: false });
+        // Ponerlo al día no añade eventos sin permiso.
+        assert!(update_paths(&mut s, &exe()));
+        assert_eq!(status(&s, &exe()), Status { installed: true, current: true, complete: false });
+        assert!(s["hooks"].get("PostToolUse").is_none());
+        assert!(add_hooks(&mut s, &exe()).unwrap());
+        assert!(status(&s, &exe()).complete);
+    }
+
+    #[test]
     fn actualiza_las_entradas_viejas_en_vez_de_duplicarlas() {
         let mut s = json!({});
         add_hooks(&mut s, Path::new(r"C:\Viejo\kuro.exe")).unwrap();
-        assert_eq!(status(&s, &exe()), Status { installed: true, current: false });
+        assert_eq!(status(&s, &exe()), Status { installed: true, current: false, complete: true });
         assert!(add_hooks(&mut s, &exe()).unwrap());
-        assert_eq!(status(&s, &exe()), Status { installed: true, current: true });
-        for ev in EVENTS {
+        assert_eq!(status(&s, &exe()), Status { installed: true, current: true, complete: true });
+        for ev in all_events() {
             assert_eq!(s["hooks"][ev].as_array().unwrap().len(), 1, "{ev} duplicado");
         }
     }

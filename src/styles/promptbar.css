@@ -60,7 +60,11 @@
   color: var(--fg-soft);
   cursor: pointer;
 }
-#promptbar .chip-button:hover {
+#promptbar .chip-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#promptbar .chip-button:not(:disabled):hover {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   color: #fff;
 }

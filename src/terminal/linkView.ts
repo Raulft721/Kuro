@@ -60,13 +60,15 @@ export function attachLinks(
     file ? onPath(file.path, file.line, null) : openUrl(uri);
   };
 
-  // La ruta que está bajo el ratón. Con un programa que usa el ratón, su clic es de Kuro: si le
-  // llegase, el programa abriría el archivo a su manera.
-  let hovered: { key: string; open: () => void } | null = null;
+  // El enlace que está bajo el ratón. Con un programa que usa el ratón, su clic es de Kuro: si le
+  // llegase, el programa también lo abriría (Claude Code abre las URLs, y saldrían dos veces).
+  // En una URL solo es de Kuro el `Ctrl+clic`; en una ruta, cualquiera.
+  let hovered: { key: string; ctrlOnly: boolean; open: () => void } | null = null;
   let pressed: string | null = null;
   const onDown = (e: MouseEvent) => {
     pressed = null;
     if (e.button !== 0 || !hovered || term.modes.mouseTrackingMode === "none") return;
+    if (hovered.ctrlOnly && !e.ctrlKey) return;
     pressed = hovered.key;
     e.preventDefault();
     e.stopPropagation();
@@ -112,7 +114,7 @@ export function attachLinks(
       if (matches.length === 0) return callback(undefined);
       const cwd = cwdAt(y - 1);
       const full = (m: LinkMatch) => (m.kind === "path" ? resolvePath(cwd, m.target) : null);
-      const link = (m: LinkMatch, open: () => void, key: string | null = null): ILink => {
+      const link = (m: LinkMatch, open: () => void, key: string): ILink => {
         const a = cells[m.start];
         const b = cells[m.end - 1];
         return {
@@ -121,7 +123,7 @@ export function attachLinks(
           activate: (e) => {
             if (e.ctrlKey) open();
           },
-          hover: () => (hovered = key === null ? null : { key, open }),
+          hover: () => (hovered = { key, ctrlOnly: m.kind === "url", open }),
           leave: () => (hovered = null),
         };
       };
@@ -131,7 +133,7 @@ export function attachLinks(
           const links: ILink[] = [];
           for (const m of matches) {
             const path = full(m);
-            if (m.kind === "url") links.push(link(m, () => openUrl(m.target)));
+            if (m.kind === "url") links.push(link(m, () => openUrl(m.target), m.target));
             else if (path && found.has(path)) links.push(link(m, () => onPath(path, m.line, m.column), `${path}:${m.line}:${m.column}`));
           }
           callback(links.length > 0 ? links : undefined);
@@ -169,7 +171,7 @@ export function attachLinks(
     },
     openUri,
     hoverUri(uri) {
-      hovered = uri !== null && fileUriPath(uri) ? { key: uri, open: () => openUri(uri) } : null;
+      hovered = uri === null ? null : { key: uri, ctrlOnly: !fileUriPath(uri), open: () => openUri(uri) };
     },
     dispose() {
       root.removeEventListener("mousedown", onDown, true);

@@ -11,10 +11,12 @@ mod launch;
 mod links;
 pub mod hook;
 mod notify;
+mod pdfkeys;
 mod phase;
 mod pty;
 mod winstate;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -388,14 +390,18 @@ struct HookStatus {
     #[serde(flatten)]
     status: claude::Status,
     declined: bool,
+    /// Se rechazó ampliar un hook antiguo (el que hay sigue valiendo).
+    update_declined: bool,
     /// Puede poner al día las rutas del hook por su cuenta.
     auto_update: bool,
     /// Error al leer `settings.json` (JSON roto, etc.).
     error: Option<String>,
 }
 
-fn declined_file() -> Option<std::path::PathBuf> {
-    config::data_dir().map(|d| d.join("claude-hook-declined"))
+/// Marca de haber rechazado instalar el hook o, con `update`, ampliar uno antiguo.
+fn declined_file(update: bool) -> Option<std::path::PathBuf> {
+    let name = if update { "claude-hook-update-declined" } else { "claude-hook-declined" };
+    config::data_dir().map(|d| d.join(name))
 }
 
 #[tauri::command]
@@ -404,11 +410,12 @@ fn claude_hook_status() -> Result<HookStatus, String> {
     let path = claude::settings_path().ok_or("sin carpeta de Claude Code")?;
     let (status, hooked_exists, error) = match claude::read_settings(&path) {
         Ok(s) => (claude::status(&s, &exe), claude::hooked_exe_exists(&s), None),
-        Err(e) => (claude::Status { installed: false, current: false }, false, Some(e)),
+        Err(e) => (claude::Status { installed: false, current: false, complete: false }, false, Some(e)),
     };
     Ok(HookStatus {
         status,
-        declined: declined_file().is_some_and(|f| f.exists()),
+        declined: declined_file(false).is_some_and(|f| f.exists()),
+        update_declined: declined_file(true).is_some_and(|f| f.exists()),
         // El instalado manda. Cualquier otro (compilado a mano) solo arregla un hook que
         // apunta a un exe que ya no está, para no pelearse con el instalado.
         auto_update: !cfg!(debug_assertions) && (install::is_installed_at(&exe) || !hooked_exists),
@@ -416,23 +423,40 @@ fn claude_hook_status() -> Result<HookStatus, String> {
     })
 }
 
-/// Instala o actualiza el hook (con copia de seguridad). Solo se llama tras el OK del usuario,
-/// o para actualizar la ruta de un hook que ya había aceptado.
+/// Actualiza la ruta de un hook que el usuario ya había aceptado, sin añadir nada.
+#[tauri::command]
+fn claude_hook_repath() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = claude::settings_path().ok_or("sin carpeta de Claude Code")?;
+    claude::repath(&path, &exe).map(|_| ())
+}
+
+/// Instala o amplía el hook (con copia de seguridad). Solo se llama tras el OK del usuario.
 #[tauri::command]
 fn claude_hook_install() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = claude::settings_path().ok_or("sin carpeta de Claude Code")?;
     claude::install(&path, &exe)?;
-    if let Some(f) = declined_file() {
+    for f in [false, true].into_iter().filter_map(declined_file) {
         let _ = std::fs::remove_file(f);
     }
     Ok(())
 }
 
+/// Quita el hook (con copia de seguridad) y no vuelve a ofrecerlo solo. Solo se llama tras el OK
+/// del usuario.
+#[tauri::command]
+fn claude_hook_uninstall() -> Result<(), String> {
+    let path = claude::settings_path().ok_or("sin carpeta de Claude Code")?;
+    claude::uninstall(&path)?;
+    claude_hook_decline(false);
+    Ok(())
+}
+
 /// El usuario rechazó el aviso: no se vuelve a preguntar.
 #[tauri::command]
-fn claude_hook_decline() {
-    if let Some(f) = declined_file() {
+fn claude_hook_decline(update: bool) {
+    if let Some(f) = declined_file(update) {
         if let Some(d) = f.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -490,6 +514,7 @@ pub fn run() {
 
     let ptys = Arc::new(PtyManager::new());
     let early = launch_session(&ptys);
+    let loaded = AtomicBool::new(false);
 
     tauri::Builder::default()
         .manage(start)
@@ -497,6 +522,7 @@ pub fn run() {
         .manage(early)
         .manage(dirwatch::DirWatcher::default())
         .manage(filewatch::FileWatcher::default())
+        .manage(pdfkeys::PdfKeys::default())
         .setup(move |app| {
             // Si la interfaz no llegara a cargar, las shells lanzadas se quedarían ahí para nada.
             let handle = app.handle().clone();
@@ -559,8 +585,19 @@ pub fn run() {
             notify_show,
             claude_hook_status,
             claude_hook_install,
-            claude_hook_decline
+            claude_hook_uninstall,
+            claude_hook_repath,
+            claude_hook_decline,
+            pdfkeys::pdf_focus
         ])
+        .on_page_load(move |view, load| {
+            // Al recargarse la página (no en la primera carga) nadie atiende ya las shells de antes,
+            // y la interfaz va a abrir otras. Kuro corta `F5` y compañía; esto es por si se recarga por otra vía.
+            if load.event() == tauri::webview::PageLoadEvent::Started && loaded.swap(true, Ordering::Relaxed) {
+                view.state::<Arc<PtyManager>>().close_all();
+                view.state::<pdfkeys::PdfKeys>().reset();
+            }
+        })
         .on_window_event(|window, event| {
             // La interfaz decide si se cierra (pide confirmación si hay programas en marcha).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

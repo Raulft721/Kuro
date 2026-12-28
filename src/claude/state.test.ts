@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isClaudeCommand, nextState, noticeText, type ClaudeState, resumeCommand, sessionId } from "./state";
+import { awaitsMessage, isClaudeCommand, nextState, noticeText, type ClaudeState, resumeCommand, sessionId } from "./state";
 
 const run = (events: [string, unknown?][], from: ClaudeState = "none") => {
   let s = from;
@@ -65,6 +65,25 @@ describe("detección del comando", () => {
     for (const c of ["claudette", "echo claude", "cd claude", "claude-code", "", "ver claude.md"]) {
       expect(isClaudeCommand(c), c).toBe(false);
     }
+  });
+});
+
+describe("tras un permiso", () => {
+  const asking = { notification_type: "permission_prompt" };
+  it("al acabar la herramienta vuelve a trabajar, vaya bien o mal", () => {
+    for (const ev of ["PostToolUse", "PostToolUseFailure"]) {
+      expect(run([["UserPromptSubmit"], ["Notification", asking], [ev]])).toEqual({ s: "working", notices: [null, "permission", null] });
+    }
+  });
+  it("un aviso de herramienta que llega tarde no cambia nada más", () => {
+    for (const s of ["none", "idle", "working", "done"] as const) expect(run([["PostToolUse"]], s).s).toBe(s);
+  });
+  it("si se cortó con Esc, el aviso de inactividad lo deja a la espera", () => {
+    expect(run([["Notification", { notification_type: "idle_prompt" }]], "waiting").s).toBe("idle");
+    expect(run([["Notification", { notification_type: "idle_prompt" }]], "working").s).toBe("idle");
+  });
+  it("solo se le escribe cuando espera un mensaje", () => {
+    expect((["none", "idle", "working", "waiting", "done"] as const).filter(awaitsMessage)).toEqual(["idle", "done"]);
   });
 });
 

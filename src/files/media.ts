@@ -4,16 +4,23 @@ import { invoke } from "@tauri-apps/api/core";
 import type { KuroConfig } from "../config/config";
 import type { FileViewHandle, FileViewOptions } from "./viewer";
 import { mimeType } from "./paths";
+import { listenPdfKeys } from "./pdfkeys";
 import { serialize, sleep, watchFile } from "./watch";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 40;
 
-async function loadBlobUrl(path: string): Promise<string> {
+async function loadBlob(path: string): Promise<Blob> {
   // Con el canal normal llega un `ArrayBuffer`; si Tauri cae al canal de mensajes, un array.
   const bytes = await invoke<ArrayBuffer | number[]>("file_bytes", { path });
   const data = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes);
-  return URL.createObjectURL(new Blob([data], { type: mimeType(path) }));
+  return new Blob([data], { type: mimeType(path) });
+}
+
+async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
+  if (a.size !== b.size) return false;
+  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((d) => new Uint8Array(d));
+  return x.every((v, i) => v === y[i]);
 }
 
 export async function createMediaView(
@@ -22,7 +29,8 @@ export async function createMediaView(
   kind: "image" | "pdf",
 ): Promise<FileViewHandle> {
   const { id, path } = opts;
-  let url = await loadBlobUrl(path);
+  let blob = await loadBlob(path);
+  let url = URL.createObjectURL(blob);
 
   const root = document.createElement("div");
   root.className = "fileview fv-media";
@@ -100,6 +108,7 @@ export async function createMediaView(
       stage.addEventListener("pointercancel", up);
     });
   } else {
+    listenPdfKeys();
     frame = document.createElement("iframe");
     frame.className = "fv-pdf";
     frame.src = url;
@@ -112,13 +121,13 @@ export async function createMediaView(
   };
   applyConfig(opts.config);
 
-  // Recarga cuando cambia en disco; si se borra, lo dice y deja lo que había.
-  const sync = serialize(async () => {
-    let next: string | null = null;
+  // Vuelve a leerlo (cambió en disco o `F5`); si se borró, lo dice y deja lo que había.
+  const readDisk = async () => {
+    let next: Blob | null = null;
     let error: unknown = null;
     for (let i = 0; i < 3 && next === null; i++) {
       try {
-        next = await loadBlobUrl(path);
+        next = await loadBlob(path);
       } catch (e) {
         error = e;
         await sleep(200);
@@ -132,13 +141,16 @@ export async function createMediaView(
       return;
     }
     banner.classList.add("hidden");
+    if (await sameBytes(blob, next)) return; // un PDF recargado vuelve a la primera página
     const old = url;
-    url = next;
+    blob = next;
+    url = URL.createObjectURL(blob);
     if (img) img.src = url;
     if (frame) frame.src = url;
     // Se libera cuando el visor ya cargó la nueva.
     setTimeout(() => URL.revokeObjectURL(old), 2000);
-  });
+  };
+  const sync = serialize(readDisk);
   const unwatch = watchFile(path, sync);
 
   root.classList.add("hidden");
@@ -154,6 +166,7 @@ export async function createMediaView(
     applyConfig,
     isDirty: () => false,
     goTo: () => {},
+    reload: async () => sync(),
     flush: async () => {},
     dispose: () => {
       unwatch();

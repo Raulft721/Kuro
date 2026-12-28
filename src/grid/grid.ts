@@ -1,8 +1,10 @@
 // Cuadrícula: coloca las pestañas a la vez, terminales y archivos, cada una con su cabecera.
 // No mueve elementos del DOM: solo les pone posición y tamaño; cada terminal se redimensiona
-// sola. Cualquiera se puede quitar de la vista sin cerrar su pestaña, y los bordes se arrastran.
+// sola. Cualquiera se puede quitar de la vista sin cerrar su pestaña, los bordes se arrastran y las
+// celdas se intercambian arrastrando la cabecera.
 import type { ClaudeState } from "../claude/state";
 import { tabTitle, type TabsModel } from "../tabs/model";
+import { startCellDrag } from "./drag";
 import { edges, evenSizes, gridShape, moveEdge, validSizes } from "./layout";
 
 // Lo que va dentro de una celda (una terminal o un archivo).
@@ -21,6 +23,10 @@ export interface GridOptions {
   claudeState(id: number): ClaudeState;
   // Se pulsó el botón de quitar la celda.
   onRemove(id: number): void;
+  // Se pulsó su `✕`: cerrar la pestaña.
+  onClose(id: number): void;
+  // Se soltó una celda sobre otra: cambian de sitio.
+  onSwap(from: number, to: number): void;
 }
 
 export interface Grid {
@@ -54,7 +60,7 @@ function saveSizes(shape: string, sizes: number[]): void {
   } catch {}
 }
 
-export function createGrid({ host, model, cell, claudeState, onRemove }: GridOptions): Grid {
+export function createGrid({ host, model, cell, claudeState, onRemove, onClose, onSwap }: GridOptions): Grid {
   const heads = new Map<number, HTMLElement>();
   const removed = new Set<number>();
   const splits: HTMLElement[] = [];
@@ -65,19 +71,25 @@ export function createGrid({ host, model, cell, claudeState, onRemove }: GridOpt
     head.className = "grid-head";
     head.dataset.id = String(id);
     head.innerHTML = '<span class="num"></span><span class="claude"></span><span class="title"></span>';
-    head.onclick = () => cell(id)?.focus();
-    const remove = document.createElement("button");
-    remove.className = "remove";
-    remove.textContent = "–";
-    remove.title = "Quitar de la cuadrícula (la pestaña sigue abierta)";
-    remove.tabIndex = -1;
-    remove.onclick = (e) => {
-      e.stopPropagation();
-      onRemove(id);
-    };
-    head.append(remove);
+    head.onpointerdown = (e) => startCellDrag(e, id, { host, heads, onClick: (id) => cell(id)?.focus(), onDrop: onSwap });
+    head.onmousedown = (e) => e.preventDefault(); // el teclado sigue donde estaba
+    head.append(
+      headButton("remove", "–", "Quitar de la cuadrícula (la pestaña sigue abierta)", () => onRemove(id)),
+      headButton("close", "✕", "Cerrar la pestaña", () => onClose(id)),
+    );
     host.append(head);
     return head;
+  }
+
+  function headButton(cls: string, text: string, title: string, run: () => void): HTMLElement {
+    const b = document.createElement("button");
+    b.className = cls;
+    b.textContent = text;
+    b.title = title;
+    b.tabIndex = -1;
+    b.onpointerdown = (e) => e.stopPropagation(); // no empieza un arrastre
+    b.onclick = run;
+    return b;
   }
 
   // Bordes que se arrastran: uno entre cada dos columnas o filas. Doble clic: a partes iguales.

@@ -34,6 +34,8 @@ export interface FileViewHandle {
   // Guarda ya lo que el guardado automático tenga pendiente. Si después `isDirty()`, es que
   // no se pudo (conflicto, error o archivo sin guardado automático).
   flush(): Promise<void>;
+  // Vuelve a leer el archivo del disco (`F5`), sin mover el scroll ni perder lo que no se guardó.
+  reload(): Promise<void>;
   // `Ctrl+F` (no en imágenes ni PDF).
   find?(text: string, backwards: boolean): boolean;
   clearFind?(): void;
@@ -418,11 +420,16 @@ export async function createFileView(
     void flush();
   });
 
-  // Los enlaces no navegan la ventana: los `.md` relativos se abren con `ver`.
+  // Los enlaces no navegan la ventana: los `.md` relativos se abren con `ver` y los web, en el navegador.
   rendered.addEventListener("click", (e) => {
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
     e.preventDefault();
+    const url = a.getAttribute("data-ext");
+    if (url !== null && /^https?:/i.test(url)) {
+      invoke("open_url", { url }).catch((err) => opts.onError(String(err)));
+      return;
+    }
     const rel = a.getAttribute("data-ver");
     if (rel === null) return;
     const full = resolvePath(dirName(path), rel);
@@ -458,6 +465,7 @@ export async function createFileView(
     applyConfig,
     isDirty,
     goTo,
+    reload: () => inTurn(readDisk),
     flush,
     dispose: () => {
       autosave.cancel();

@@ -1,6 +1,7 @@
 // Arranque: crea las piezas de la interfaz, las une y atiende los atajos.
 import { invoke } from "@tauri-apps/api/core";
-import { buildActions, type ActionHost } from "./app/actions";
+import { buildActions, isPageReload, type ActionHost } from "./app/actions";
+import { handleFileDrop } from "./app/fileDrop";
 import { createPrompt } from "./app/prompt";
 import { createSessionSaver, restoreSession } from "./app/session";
 import { createSettings } from "./app/settings";
@@ -79,6 +80,7 @@ function searchable(id: number): Searchable | undefined {
 const search = new SearchBar(host, () => (model.activeId === null ? undefined : searchable(model.activeId)));
 tabs = createTabs({ host, model, settings, session, claude, bar, prompt, search });
 handleWindowClose(model, session, tabs);
+handleFileDrop(model, tabs);
 
 // Nombre y color de una pestaña: se ven y se guardan al momento.
 function editLook(id: number, anchor: HTMLElement): void {
@@ -113,6 +115,8 @@ const actionHost: ActionHost = {
   zoom: (step) => settings.zoom(step),
   toggleWrap: () => settings.toggleWrap(),
   canWrap: () => model.active?.file !== undefined && !["image", "pdf"].includes(fileKind(model.active.file)),
+  refresh: () => void (model.activeId !== null && tabs.views.get(model.activeId)?.reload()),
+  canRefresh: () => model.activeId !== null && tabs.views.has(model.activeId),
   canFind: () => model.activeId !== null && searchable(model.activeId) !== undefined,
   editTab: () => {
     const anchor = model.activeId === null ? undefined : bar.tabElement(model.activeId);
@@ -122,6 +126,7 @@ const actionHost: ActionHost = {
   find: () => search.open(),
   openConfig: () => void invoke<string>("config_path").then((p) => tabs.openFile(p)),
   installHook: () => void claude.installHook(),
+  uninstallHook: () => void claude.uninstallHook(),
   togglePalette: () => void togglePalette(),
 };
 const shortcuts = buildActions(actionHost);
@@ -139,6 +144,7 @@ async function togglePalette(): Promise<void> {
 document.addEventListener(
   "keydown",
   (e) => {
+    if (isPageReload(e)) e.preventDefault(); // la tecla sigue: `Ctrl+R` y `F5` llegan a la shell
     if (changes.isOpen) return; // el panel de cambios tapa todo y atiende sus teclas
     const action = shortcuts.find((a) => a.matches?.(e));
     if (!action || (action.enabled && !action.enabled())) return;

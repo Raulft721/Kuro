@@ -112,6 +112,27 @@ describe("mover", () => {
   });
 });
 
+describe("intercambiar", () => {
+  it("cambia solo esas dos, en los dos sentidos, y sus números", () => {
+    const m = modelWith(1, 2, 3, 4);
+    m.activate(3);
+    m.swap(1, 4);
+    expect(ids(m)).toEqual([4, 2, 3, 1]);
+    expect(m.numberOf(1)).toBe(4);
+    expect(m.goTo(1)?.id).toBe(4);
+    m.activate(3);
+    m.swap(1, 2);
+    expect(ids(m)).toEqual([4, 1, 3, 2]);
+    expect(m.activeId).toBe(3);
+  });
+
+  it("con una pestaña que no existe no hace nada", () => {
+    const m = modelWith(1, 2);
+    m.swap(1, 99);
+    expect(ids(m)).toEqual([1, 2]);
+  });
+});
+
 describe("saltar entre pestañas", () => {
   it("Ctrl+Tab y Ctrl+Shift+Tab dan la vuelta", () => {
     const m = modelWith(1, 2, 3);

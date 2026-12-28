@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { paletteItems } from "../palette/items";
 import { TabsModel } from "../tabs/model";
-import { buildActions, type ActionHost, type KeyLike } from "./actions";
+import { buildActions, isPageReload, type ActionHost, type KeyLike } from "./actions";
 
 const host = (o: Partial<ActionHost> = {}): ActionHost => ({
   newTab: vi.fn(),
@@ -14,12 +14,15 @@ const host = (o: Partial<ActionHost> = {}): ActionHost => ({
   zoom: vi.fn(),
   toggleWrap: vi.fn(),
   canWrap: () => true,
+  refresh: vi.fn(),
+  canRefresh: () => true,
   editTab: vi.fn(),
   showChanges: vi.fn(),
   find: vi.fn(),
   canFind: () => true,
   openConfig: vi.fn(),
   installHook: vi.fn(),
+  uninstallHook: vi.fn(),
   togglePalette: vi.fn(),
   ...o,
 });
@@ -52,6 +55,16 @@ describe("atajos del registro", () => {
     expect(hit(key("BracketRight", { key: "+" }))).toEqual(["zoom-1"]);
     expect(hit(key("KeyZ", { ctrlKey: false, altKey: true }))).toEqual(["wrap"]);
     expect(hit(key("KeyZ", { altKey: true }))).toEqual([]); // AltGr
+  });
+  it("`F5` solo vuelve a leer el archivo; ninguna tecla recarga la página", () => {
+    const f5 = key("F5", { ctrlKey: false });
+    expect(hit(f5)).toEqual(["refresh"]);
+    const all = [f5, key("F5"), key("F5", { shiftKey: true }), key("KeyR"), key("KeyR", { shiftKey: true })];
+    for (const e of all) expect(isPageReload(e)).toBe(true);
+    for (const e of all.slice(1)) expect(hit(e)).toEqual([]);
+    expect(isPageReload(key("", { key: "R", shiftKey: true }))).toBe(true); // tecla simulada
+    expect(isPageReload(key("KeyR", { ctrlKey: false }))).toBe(false);
+    expect(isPageReload(key("KeyR", { altKey: true }))).toBe(false); // AltGr
   });
   it("lo que es de la shell no se toca", () => {
     for (const code of ["KeyC", "KeyV", "KeyP", "KeyG", "KeyR", "KeyL"]) expect(hit(key(code))).toEqual([]);

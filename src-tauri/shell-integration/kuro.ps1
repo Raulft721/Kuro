@@ -117,6 +117,26 @@ if (Get-Command Get-PSReadLineOption -ErrorAction SilentlyContinue) {
     # Las sugerencias las dibuja Kuro: las de PSReadLine 2.1+ se apagan para que no salgan dos.
     if ($options.PSObject.Properties['PredictionSource']) { Set-PSReadLineOption -PredictionSource None }
     [Console]::Write((__KuroOsc "7777;history;;$($options.HistorySavePath)"))
+
+    # Tras un cambio de tamaño, Kuro manda Ctrl+Alt+Shift+F12 antes de lo que se teclee (`promptSync.ts`):
+    # PSReadLine no siempre ve que el prompt se ha movido y escribiría donde estaba. Se le dice
+    # dónde empieza ahora la línea, contando hacia atrás desde el cursor.
+    Set-PSReadLineKeyHandler -Key 'Ctrl+Alt+Shift+F12' -BriefDescription KuroSync -ScriptBlock {
+        try {
+            $text = $null
+            $cursor = 0
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$text, [ref]$cursor)
+            # Con varias líneas o letras que pueden ocupar dos columnas, la cuenta no vale.
+            if ($text -match '[\n\u1100-\uffff]') { return }
+            $width = [Console]::BufferWidth
+            $start = [Console]::CursorTop * $width + [Console]::CursorLeft - $cursor
+            if ($start -lt 0) { return }
+            $type = [Microsoft.PowerShell.PSConsoleReadLine]
+            $reader = $type.GetField('_singleton', 'NonPublic, Static').GetValue($null)
+            $type.GetField('_initialX', 'NonPublic, Instance').SetValue($reader, $start % $width)
+            $type.GetField('_initialY', 'NonPublic, Instance').SetValue($reader, [int][Math]::Floor($start / $width))
+        } catch { $global:Error.RemoveAt(0) } # otra versión de PSReadLine: se queda como estaba
+    }
 }
 
 # OSC 133;C cuando PSReadLine devuelve la línea (justo antes de ejecutarla).

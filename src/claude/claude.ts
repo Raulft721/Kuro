@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { confirmDialog } from "../tabs/confirm";
 import { placeTitle, type TabsModel } from "../tabs/model";
 import { toast } from "../ui";
-import { nextState, noticeText, resumeCommand, sessionId, type ClaudeState } from "./state";
+import { awaitsMessage, nextState, noticeText, resumeCommand, sessionId, type ClaudeState } from "./state";
 
 interface HookMessage {
   tab: string;
@@ -16,7 +16,9 @@ interface HookMessage {
 interface HookStatus {
   installed: boolean;
   current: boolean;
+  complete: boolean;
   declined: boolean;
+  updateDeclined: boolean;
   autoUpdate: boolean;
   error: string | null;
 }
@@ -31,6 +33,8 @@ export interface ClaudeOptions {
 
 export interface ClaudeTracker {
   stateOf(id: number): ClaudeState;
+  // ¿Se sabe seguro que Claude espera un mensaje ahí? Sin hook no se sabe nunca.
+  canWrite(id: number): boolean;
   // Entrar en una pestaña quita su "terminado".
   seen(id: number): void;
   // Se escribió `claude` en esa pestaña: hay Claude aunque el hook aún no haya avisado.
@@ -43,6 +47,8 @@ export interface ClaudeTracker {
   offerHook(): Promise<void>;
   // Desde la paleta: instalar o reinstalar el hook, siempre con su confirmación.
   installHook(): Promise<void>;
+  // Desde la paleta: quitar el hook, con su confirmación.
+  uninstallHook(): Promise<void>;
   hookInstalled(): Promise<boolean>;
 }
 
@@ -51,6 +57,7 @@ const DIALOG_LINES = [
   "UserPromptSubmit: saber cuándo empieza a trabajar.",
   "Notification: saber cuándo necesita tu permiso o una respuesta.",
   "Stop: saber cuándo ha terminado.",
+  "PostToolUse y PostToolUseFailure: saber que sigue tras darle un permiso.",
 ];
 
 export function createClaude(opts: ClaudeOptions): ClaudeTracker {
@@ -111,12 +118,15 @@ export function createClaude(opts: ClaudeOptions): ClaudeTracker {
     try {
       const st = await invoke<HookStatus>("claude_hook_status");
       if (st.error) return void toast(st.error);
-      if (!asked && (st.installed || st.declined)) return;
+      const update = st.installed && !st.complete; // hook de antes de la 0.3.0
+      if (!asked && (update ? st.updateDeclined : st.installed || st.declined)) return;
       const ok = await confirmDialog(
-        "Kuro puede avisarte cuando Claude termine o necesite tu permiso. Para eso añadirá a ~/.claude/settings.json unas entradas que ejecutan «kuro.exe --hook» en estos momentos:",
-        st.installed ? "Reinstalar" : "Añadir",
+        update
+          ? "Kuro ya puede quitar el ámbar de la pestaña en cuanto Claude sigue tras darle un permiso. Para eso añadirá a tu hook de ~/.claude/settings.json estas entradas, que ejecutan «kuro.exe --hook» al acabar cada herramienta sin hacer esperar a Claude:"
+          : "Kuro puede avisarte cuando Claude termine o necesite tu permiso. Para eso añadirá a ~/.claude/settings.json unas entradas que ejecutan «kuro.exe --hook» en estos momentos:",
+        update ? "Actualizar" : st.installed ? "Reinstalar" : "Añadir",
         {
-          lines: DIALOG_LINES,
+          lines: update ? DIALOG_LINES.slice(-1) : DIALOG_LINES,
           footer:
             "No gasta tokens y solo actúa dentro de Kuro. Antes de tocar el archivo se guarda una copia de seguridad, y no se cambia nada más.",
           accept: true,
@@ -124,8 +134,12 @@ export function createClaude(opts: ClaudeOptions): ClaudeTracker {
       );
       if (!ok) {
         if (asked) return;
-        await invoke("claude_hook_decline");
-        return void toast("No pasa nada. Si cambias de idea: «Instalar el hook» en la paleta (Ctrl+Shift+P).");
+        await invoke("claude_hook_decline", { update });
+        return void toast(
+          update
+            ? "No pasa nada: los avisos siguen como hasta ahora. Si cambias de idea: «Reinstalar el hook» en la paleta (Ctrl+Shift+P)."
+            : "No pasa nada. Si cambias de idea: «Instalar el hook» en la paleta (Ctrl+Shift+P).",
+        );
       }
       await invoke("claude_hook_install");
       toast("Listo. Se activa en la próxima sesión de Claude: sal de esta (/exit) y vuelve a abrirla.", 10000);
@@ -136,16 +150,37 @@ export function createClaude(opts: ClaudeOptions): ClaudeTracker {
     }
   }
 
+  async function uninstall(): Promise<void> {
+    if (offering) return;
+    offering = true;
+    try {
+      const ok = await confirmDialog(
+        "Kuro quitará sus entradas de ~/.claude/settings.json. Dejará de avisarte cuando Claude termine o necesite tu permiso.",
+        "Quitar",
+        { footer: "Antes de tocar el archivo se guarda una copia de seguridad, y no se cambia nada más." },
+      );
+      if (!ok) return;
+      await invoke("claude_hook_uninstall");
+      toast("Hook quitado. Para volver a ponerlo: «Instalar el hook» en la paleta (Ctrl+Shift+P).");
+    } catch (e) {
+      toast(`No se pudo quitar el hook: ${e}`);
+    } finally {
+      offering = false;
+    }
+  }
+
   // Si Kuro cambió de sitio, las entradas del hook (ya aceptadas) se ponen al día solas.
   // Solo lo hace la versión instalada (o cualquiera, si el hook apunta a un exe que ya no existe).
   invoke<HookStatus>("claude_hook_status")
     .then((st) => {
-      if (st.installed && !st.current && st.autoUpdate) return invoke("claude_hook_install");
+      if (st.installed && !st.current && st.autoUpdate) return invoke("claude_hook_repath");
     })
     .catch(() => {});
 
   return {
     stateOf,
+    // La conversación solo se conoce por el hook.
+    canWrite: (id) => sessions.has(id) && awaitsMessage(stateOf(id)),
     seen,
     started(id) {
       if (!states.has(id)) set(id, "idle");
@@ -156,6 +191,7 @@ export function createClaude(opts: ClaudeOptions): ClaudeTracker {
     },
     offerHook: () => offer(false),
     installHook: () => offer(true),
+    uninstallHook: uninstall,
     hookInstalled: () =>
       invoke<HookStatus>("claude_hook_status")
         .then((st) => st.installed)

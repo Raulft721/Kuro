@@ -20,7 +20,7 @@ Keep working in another tab: Claude's tab changes color and you get a Windows no
 
 ## Features
 
-- **Claude Code integration** (optional): tab status, and Windows notifications when it finishes or needs your permission.
+- **Claude Code integration** (optional): tab status, and Windows notifications when it finishes or needs your permission. One click opens `PROGRESS.md` or the current phase of your plan, or sends `/remote-control` to Claude.
 - **Numbered tabs** you can rename, color, reorder and reopen. The session is restored on startup.
 - **Grid view** with terminals and files side by side.
 - **Command blocks**: failed commands show the first line of the error in red, with the details one click away. Copy the command, copy the output or run it again.
@@ -28,6 +28,7 @@ Keep working in another tab: Claude's tab changes color and you get a Windows no
 - **File viewer** (`ver <file>`): rendered or raw Markdown, code, images and PDF. It reloads when the file changes and marks the changed lines.
 - **Git changes** next to the prompt, with a diff panel.
 - **Clickable paths and URLs**.
+- **Drop files** on a terminal to type their path.
 - **Command palette** (`Ctrl+Shift+P`).
 
 It supports Windows PowerShell 5.1 and cmd. PowerShell 7 is offered if installed, but suggestions have not been tested with it.
@@ -56,19 +57,18 @@ The installer is **not code-signed**, so SmartScreen may show "Windows protected
 | `Tab` or `→` | Accept the suggestion |
 | `Ctrl+click` | Open a path or link |
 | `Alt+Z` | Wrap long lines in the viewer |
+| `F5` | Reload the file in the viewer |
 
 Settings live in `%APPDATA%\Kuro\config.json`.
 
 ## What it changes on your computer
 
 - **PowerShell**: Kuro injects its shell integration when it opens a shell. It does not edit your profile.
-- **Claude Code**: the first time it detects `claude`, Kuro asks before adding its hook to `~/.claude/settings.json`, and makes a backup first. The hook only runs `kuro.exe --hook <event>` locally. Remove it with `kuro.exe --uninstall-hook` or when uninstalling.
+- **Claude Code**: the first time it detects `claude`, Kuro asks before adding its hook to `~/.claude/settings.json`, and makes a backup first. The hook only runs `kuro.exe --hook <event>` locally. Remove it from the command palette ("Quitar el hook de Claude Code"), with `kuro.exe --uninstall-hook` or when uninstalling.
 
 ## Known limitations
 
-- `http` links in rendered Markdown do nothing yet.
-- With the focus inside a PDF, Kuro's shortcuts do not work until you click outside.
-- After you accept a Claude Code permission request, the tab stays amber until Claude finishes.
+- After you accept a Claude Code permission request, the tab stays amber until that tool finishes.
 - In cmd there is no permanent history and no "did you mean…?".
 
 ## Build

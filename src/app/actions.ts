@@ -36,12 +36,15 @@ export interface ActionHost {
   zoom(step: 1 | -1 | "reset"): void;
   toggleWrap(): void;
   canWrap(): boolean;
+  refresh(): void;
+  canRefresh(): boolean;
   editTab(): void;
   showChanges(): void;
   find(): void;
   canFind(): boolean;
   openConfig(): void;
   installHook(): void;
+  uninstallHook(): void;
   togglePalette(): void;
 }
 
@@ -55,6 +58,16 @@ const ctrl =
   (code: string, shift = false) =>
   (e: KeyLike): boolean =>
     e.ctrlKey && !e.altKey && !e.metaKey && e.shiftKey === shift && e.code === code;
+
+// También por `key`: WebView2 se guía por ella, y las teclas simuladas (escritorio remoto,
+// programas de macros) pueden llegar sin `code`.
+const isF5 = (e: KeyLike): boolean => e.code === "F5" || e.key === "F5";
+
+// Teclas con las que WebView2 recarga la página: eso cierra y vuelve a abrir todas las pestañas.
+export function isPageReload(e: KeyLike): boolean {
+  if (e.altKey || e.metaKey) return false;
+  return isF5(e) || e.key === "BrowserRefresh" || (e.ctrlKey && (e.code === "KeyR" || e.key.toLowerCase() === "r"));
+}
 
 export function buildActions(host: ActionHost, { shells = [], hookInstalled = false }: ActionOptions = {}): Action[] {
   const zoom = (step: 1 | -1 | "reset", name: string, shortcut: string): Action => ({
@@ -91,6 +104,15 @@ export function buildActions(host: ActionHost, { shells = [], hookInstalled = fa
       enabled: () => host.canWrap(),
       run: () => host.toggleWrap(),
     },
+    {
+      id: "refresh",
+      name: "Volver a leer el archivo",
+      shortcut: "F5",
+      matches: (e) => isF5(e) && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey,
+      once: true,
+      enabled: () => host.canRefresh(), // en una terminal, `F5` es del programa
+      run: () => host.refresh(),
+    },
     { id: "edit-tab", name: "Nombre y color de la pestaña", run: () => host.editTab() },
     { id: "changes", name: "Ver los cambios desde el último commit", run: () => host.showChanges() },
     zoom(1, "Zoom: acercar", "Ctrl++"),
@@ -98,6 +120,7 @@ export function buildActions(host: ActionHost, { shells = [], hookInstalled = fa
     zoom("reset", "Zoom: tamaño normal", "Ctrl+0"),
     { id: "config", name: "Abrir config.json", run: () => host.openConfig() },
     { id: "hook", name: `${hookInstalled ? "Reinstalar" : "Instalar"} el hook de Claude Code`, run: () => host.installHook() },
+    { id: "unhook", name: "Quitar el hook de Claude Code", hidden: !hookInstalled, run: () => host.uninstallHook() },
     // Ir a la pestaña N: en la paleta salen las propias pestañas.
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
       (n): Action => ({ id: `goto-${n}`, name: `Ir a la pestaña ${n}`, matches: ctrl(`Digit${n}`), hidden: true, run: () => host.goTo(n) }),

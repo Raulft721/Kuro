@@ -266,6 +266,11 @@ impl PtyManager {
     /// Cierra todas las terminales (al cerrar la ventana) y ya no deja abrir más.
     pub fn shutdown(&self) {
         *self.closing.write().unwrap() = true;
+        self.close_all();
+    }
+
+    /// Cierra todas las terminales, pero se pueden abrir más (la página se ha recargado).
+    pub fn close_all(&self) {
         let sessions: Vec<Session> = self
             .sessions
             .lock()
@@ -283,6 +288,19 @@ impl PtyManager {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn close_all_deja_abrir_mas() {
+        let m = PtyManager::new();
+        let open = || m.spawn(ShellKind::Cmd, None, 80, 25, None, |_| true, |_| {});
+        open().unwrap();
+        open().unwrap();
+        m.close_all();
+        assert!(m.sessions.lock().unwrap().is_empty());
+        open().unwrap();
+        m.shutdown();
+        assert!(open().is_err());
+    }
     use std::time::{Duration, Instant};
 
     /// Las shells de los tests escriben su historial en un archivo temporal, no en el del usuario.

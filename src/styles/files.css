@@ -195,6 +195,17 @@
 .fv-rendered .chg-del-end::after {
   bottom: -4px;
 }
+/* La tabla recorta lo que se sale de ella: en las celdas, la marca va por dentro */
+.fv-rendered :is(th, td):is(.chg-added, .chg-changed)::before,
+.fv-rendered :is(th, td):is(.chg-del, .chg-del-end)::after {
+  left: 0;
+}
+.fv-rendered :is(th, td).chg-del::after {
+  top: 0;
+}
+.fv-rendered :is(th, td).chg-del-end::after {
+  bottom: 0;
+}
 
 /* Avisos de la pestaña (archivo borrado o cambiado fuera) */
 .fv-banner {

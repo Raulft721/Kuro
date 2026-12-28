@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   fileKind,
   mimeType,
+  quotePaths,
   baseName,
   dirName,
   isMarkdown,
@@ -95,5 +96,16 @@ describe("fileKind y mimeType", () => {
     expect(mimeType("a.jpg")).toBe("image/jpeg");
     expect(mimeType("a.svg")).toBe("image/svg+xml");
     expect(mimeType("a.pdf")).toBe("application/pdf");
+  });
+});
+
+describe("quotePaths", () => {
+  it("solo pone comillas si hacen falta y separa con espacios", () => {
+    expect(quotePaths(["C:\\a\\año_1.md", "C:\\mis cosas\\b.txt"], true)).toBe('C:\\a\\año_1.md "C:\\mis cosas\\b.txt"');
+    expect(quotePaths(["C:\\a&b\\(1).txt"], false)).toBe('"C:\\a&b\\(1).txt"');
+  });
+  it("en PowerShell no deja que `$` se sustituya", () => {
+    expect(quotePaths(["C:\\$x\\it's.txt"], true)).toBe("'C:\\$x\\it''s.txt'");
+    expect(quotePaths(["C:\\$x\\it's.txt"], false)).toBe('"C:\\$x\\it\'s.txt"');
   });
 });

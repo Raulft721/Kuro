@@ -56,20 +56,29 @@ pub fn pipe_name() -> String {
 pub fn hook_message(
     event: &str,
     tab_id: Option<String>,
-    stdin: impl Read,
+    mut stdin: impl Read,
 ) -> io::Result<Option<Message>> {
     let Some(tab) = tab_id.filter(|t| !t.trim().is_empty()) else {
         return Ok(None);
     };
     let mut raw = Vec::new();
-    stdin.take(MAX_MESSAGE).read_to_end(&mut raw)?;
+    stdin.by_ref().take(MAX_MESSAGE).read_to_end(&mut raw)?;
+    // Lo que pase del máximo se lee y se tira: si no, a Claude Code se le rompe la tubería.
+    io::copy(&mut stdin, &mut io::sink())?;
     let payload = serde_json::from_slice(&raw)
         .unwrap_or_else(|_| serde_json::Value::String(String::from_utf8_lossy(&raw).into()));
+    let payload = if event.starts_with("PostToolUse") { only_session(&payload) } else { payload };
     Ok(Some(Message::Hook {
         tab,
         event: event.to_string(),
         payload,
     }))
+}
+
+/// Los avisos de herramientas llegan con todo su resultado (archivos enteros, salidas largas):
+/// a la app solo le hace falta de qué conversación son.
+fn only_session(payload: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "session_id": payload.get("session_id") })
 }
 
 /// Manda un mensaje a la app abierta. Error `NotFound` si no hay ninguna abierta.
@@ -124,6 +133,22 @@ mod tests {
         for m in msgs {
             assert_eq!(Message::decode(&m.encode()).unwrap(), m);
         }
+    }
+
+    #[test]
+    fn de_una_herramienta_solo_va_la_conversacion() {
+        let raw = r#"{"session_id":"abc","tool_response":{"stdout":"muy largo"}}"#;
+        let msg = hook_message("PostToolUse", Some("1".into()), raw.as_bytes()).unwrap().unwrap();
+        let Message::Hook { payload, .. } = msg else { panic!() };
+        assert_eq!(payload, json!({"session_id": "abc"}));
+    }
+
+    #[test]
+    fn lee_la_entrada_hasta_el_final_aunque_sea_enorme() {
+        let raw = vec![b'x'; MAX_MESSAGE as usize + 100_000];
+        let mut rest = raw.as_slice();
+        assert!(hook_message("PostToolUse", Some("1".into()), &mut rest).unwrap().is_some());
+        assert!(rest.is_empty());
     }
 
     #[test]

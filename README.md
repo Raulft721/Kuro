@@ -22,7 +22,7 @@ Trabaja en otra pestaña mientras tanto: la de Claude cambia de color y salta un
 
 ## Qué tiene
 
-- **Integración con Claude Code** (opcional): estado en la pestaña y avisos de Windows cuando termina o necesita tu permiso.
+- **Integración con Claude Code** (opcional): estado en la pestaña y avisos de Windows cuando termina o necesita tu permiso. Con un clic abres `PROGRESS.md` o la fase actual del plan, o mandas `/remote-control` a Claude.
 - **Pestañas numeradas** a las que puedes poner nombre y color, reordenar y reabrir. La sesión se recupera al abrir.
 - **Cuadrícula** con terminales y archivos a la vez.
 - **Bloques por comando**: si uno falla, sale la primera línea del error en rojo y el resto con un clic. Se puede copiar el comando, copiar la salida o repetirlo.
@@ -30,6 +30,7 @@ Trabaja en otra pestaña mientras tanto: la de Claude cambia de color y salta un
 - **Visor de archivos** (`ver <archivo>`): Markdown renderizado o en RAW, código, imágenes y PDF. Se recarga cuando el archivo cambia y marca las líneas cambiadas.
 - **Cambios de git** junto al prompt, con un panel de diferencias.
 - **Rutas y enlaces** en los que se puede pulsar.
+- **Soltar archivos** sobre una terminal escribe su ruta.
 - **Paleta de comandos** (`Ctrl+Shift+P`).
 
 Funciona con Windows PowerShell 5.1 y cmd. PowerShell 7 aparece si está instalado, pero las sugerencias no se han probado con él.
@@ -58,19 +59,18 @@ El instalador **no está firmado**, así que SmartScreen puede enseñar "Windows
 | `Tab` o `→` | Aceptar la sugerencia |
 | `Ctrl+clic` | Abrir una ruta o un enlace |
 | `Alt+Z` | Partir las líneas largas en el visor |
+| `F5` | Volver a leer el archivo en el visor |
 
 La configuración está en `%APPDATA%\Kuro\config.json`.
 
 ## Qué cambia en tu ordenador
 
 - **PowerShell**: Kuro inyecta su integración al abrir la shell. No modifica tu perfil.
-- **Claude Code**: la primera vez que detecta `claude`, Kuro pide permiso antes de añadir su hook a `~/.claude/settings.json`, y antes hace una copia de seguridad. El hook solo ejecuta `kuro.exe --hook <evento>` en tu ordenador. Se quita con `kuro.exe --uninstall-hook` o al desinstalar.
+- **Claude Code**: la primera vez que detecta `claude`, Kuro pide permiso antes de añadir su hook a `~/.claude/settings.json`, y antes hace una copia de seguridad. El hook solo ejecuta `kuro.exe --hook <evento>` en tu ordenador. Se quita desde la paleta («Quitar el hook de Claude Code»), con `kuro.exe --uninstall-hook` o al desinstalar.
 
 ## Limitaciones conocidas
 
-- Los enlaces `http` del Markdown renderizado todavía no hacen nada.
-- Con el foco dentro de un PDF, los atajos de Kuro no funcionan hasta pulsar fuera.
-- Tras aceptar un permiso de Claude Code, la pestaña sigue en ámbar hasta que Claude termina.
+- Tras aceptar un permiso de Claude Code, la pestaña sigue en ámbar hasta que acaba esa herramienta.
 - En cmd no hay historial permanente ni "¿Quisiste decir…?".
 
 ## Compilar

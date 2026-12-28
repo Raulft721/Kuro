@@ -11,19 +11,29 @@ pub struct Phase {
     pub current: u32,
     pub total: u32,
     pub name: String,
+    /// Nombre de su archivo en `docs/plan/`.
+    pub file: String,
+}
+
+/// Un archivo de fase de `docs/plan/`.
+struct Plan {
+    /// `04b`
+    key: String,
+    file: String,
+    text: String,
 }
 
 /// Fase de la carpeta `dir`; `None` si no hay `PROGRESS.md` o no se entiende.
 pub fn read(dir: &Path) -> Option<Phase> {
     let progress = std::fs::read_to_string(dir.join("PROGRESS.md")).ok()?;
-    let mut plans: Vec<(String, String)> = Vec::new(); // (clave "04b", título)
+    let mut plans: Vec<Plan> = Vec::new();
     for entry in std::fs::read_dir(dir.join("docs").join("plan")).ok()?.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
         let Some(key) = plan_key(&file) else { continue };
-        let title = std::fs::read_to_string(entry.path()).unwrap_or_default();
-        plans.push((key, title));
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        plans.push(Plan { key, file, text });
     }
-    plans.sort_by(|a, b| a.0.cmp(&b.0));
+    plans.sort_by(|a, b| a.key.cmp(&b.key));
     parse(&progress, &plans)
 }
 
@@ -50,7 +60,7 @@ fn title_name(content: &str) -> String {
 }
 
 /// Lógica pura: `progress` es el texto de `PROGRESS.md`; `plans` ya va ordenado.
-fn parse(progress: &str, plans: &[(String, String)]) -> Option<Phase> {
+fn parse(progress: &str, plans: &[Plan]) -> Option<Phase> {
     let line = progress.lines().find(|l| l.trim_start().starts_with("**Fase:**"))?;
     let rest = line.trim_start().trim_start_matches("**Fase:**").trim();
     let token: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
@@ -62,7 +72,7 @@ fn parse(progress: &str, plans: &[(String, String)]) -> Option<Phase> {
     let suffix = &token[digits..];
     // Dos dígitos como mínimo, como en los nombres de archivo (`4` → `04`).
     let key = format!("{num:02}{suffix}");
-    let mut idx = plans.iter().position(|p| p.0 == key)?;
+    let mut idx = plans.iter().position(|p| p.key == key)?;
     if rest.contains('✅') {
         // Fase hecha: la actual es la siguiente (si era la última, se queda en ella).
         idx = (idx + 1).min(plans.len() - 1);
@@ -70,14 +80,15 @@ fn parse(progress: &str, plans: &[(String, String)]) -> Option<Phase> {
     Some(Phase {
         current: count_numbers(&plans[..=idx]),
         total: count_numbers(plans),
-        name: title_name(&plans[idx].1),
+        name: title_name(&plans[idx].text),
+        file: plans[idx].file.clone(),
     })
 }
 
 /// Cuántos números de fase distintos hay (`04` y `04b` son el mismo); `plans` va ordenado.
-fn count_numbers(plans: &[(String, String)]) -> u32 {
+fn count_numbers(plans: &[Plan]) -> u32 {
     let mut numbers: Vec<&str> =
-        plans.iter().map(|p| p.0.trim_end_matches(|c: char| c.is_ascii_lowercase())).collect();
+        plans.iter().map(|p| p.key.trim_end_matches(|c: char| c.is_ascii_lowercase())).collect();
     numbers.dedup();
     numbers.len() as u32
 }
@@ -86,23 +97,27 @@ fn count_numbers(plans: &[(String, String)]) -> u32 {
 mod tests {
     use super::*;
 
-    fn plans() -> Vec<(String, String)> {
+    fn plans() -> Vec<Plan> {
         ["01", "02", "04", "04b", "05"]
             .iter()
-            .map(|k| (k.to_string(), format!("# Fase {k}: nombre {k}\n\ncuerpo")))
+            .map(|k| Plan {
+                key: k.to_string(),
+                file: format!("{k}-x.md"),
+                text: format!("# Fase {k}: nombre {k}\n\ncuerpo"),
+            })
             .collect()
     }
 
     #[test]
     fn fase_en_curso() {
         let p = parse("# Estado\n\n**Fase:** 04 ⏳ (pagos)\n", &plans()).unwrap();
-        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04".into() });
+        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04".into(), file: "04-x.md".into() });
     }
 
     #[test]
     fn fase_hecha_pasa_a_la_siguiente_y_los_sufijos_no_suman() {
         let p = parse("**Fase:** 04 ✅ cerrada\n", &plans()).unwrap();
-        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04b".into() });
+        assert_eq!(p, Phase { current: 3, total: 4, name: "nombre 04b".into(), file: "04b-x.md".into() });
         let p = parse("**Fase:** 04b ✅\n", &plans()).unwrap();
         assert_eq!((p.current, p.name.as_str()), (4, "nombre 05"));
     }
@@ -138,7 +153,7 @@ mod tests {
         for (f, t) in [("00-indice.md", "# Índice"), ("01-a.md", "# Fase 01: uno"), ("02-b.md", "# Fase 02: dos")] {
             std::fs::write(d.join("docs/plan").join(f), t).unwrap();
         }
-        assert_eq!(read(&d), Some(Phase { current: 2, total: 2, name: "dos".into() }));
+        assert_eq!(read(&d), Some(Phase { current: 2, total: 2, name: "dos".into(), file: "02-b.md".into() }));
         let _ = std::fs::remove_dir_all(&d);
     }
 }
